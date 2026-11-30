@@ -58,11 +58,11 @@ public:
 	int32 RhythmicPatternMask = 0x1111;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (InlineEditConditionToggle))
-	bool bOverrideTriggerProbability = false;
+	bool bOverrideVariationChance = false;
 
-	// Probability (0..1) that an active step in RhythmicPatternMask actually fires on each beat (auto-assigned per preset unless overridden)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bOverrideTriggerProbability"))
-	float TriggerProbability = 1.0f;
+	// Chance (0..1) per beat step to play a softer ghost note instead of a full accent (never skips beats)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bOverrideVariationChance"))
+	float VariationChance = 0.0f;
 
 	// Linked AHarmonicCrystalActor in the scene
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config")

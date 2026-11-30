@@ -471,7 +471,7 @@ void UHarmonicConvergenceSynthComponent::TriggerEchoRipple(float ChimeFrequencyH
 	Voices[SafeVoiceIndex].TriggerExpiry();
 }
 
-void UHarmonicConvergenceSynthComponent::SetRhythmicPulseSlot(int32 SlotIndex, bool bActive, int32 RhythmicMask, float NoteFrequencyHz, float StereoPan, EVoiceTimbreProfile TimbreProfile, float Gain, EChordVoiceRole VoiceRole, int32 OctaveOffset, float TriggerProbability)
+void UHarmonicConvergenceSynthComponent::SetRhythmicPulseSlot(int32 SlotIndex, bool bActive, int32 RhythmicMask, float NoteFrequencyHz, float StereoPan, EVoiceTimbreProfile TimbreProfile, float Gain, EChordVoiceRole VoiceRole, int32 OctaveOffset, float VariationChance)
 {
 	FScopeLock Lock(&AudioLock);
 	if (SlotIndex >= 0 && SlotIndex < MaxRhythmicSlots)
@@ -479,7 +479,7 @@ void UHarmonicConvergenceSynthComponent::SetRhythmicPulseSlot(int32 SlotIndex, b
 		RhythmicSlots[SlotIndex].SlotIndex = SlotIndex;
 		RhythmicSlots[SlotIndex].bIsActive = bActive;
 		RhythmicSlots[SlotIndex].RhythmicPatternMask = RhythmicMask;
-		RhythmicSlots[SlotIndex].TriggerProbability = FMath::Clamp(TriggerProbability, 0.0f, 1.0f);
+		RhythmicSlots[SlotIndex].VariationChance = FMath::Clamp(VariationChance, 0.0f, 1.0f);
 		RhythmicSlots[SlotIndex].BaseFrequencyHz = NoteFrequencyHz;
 		RhythmicSlots[SlotIndex].VoiceRole = VoiceRole;
 		RhythmicSlots[SlotIndex].OctaveOffset = FMath::Clamp(OctaveOffset, 0, 4);
@@ -498,20 +498,20 @@ void UHarmonicConvergenceSynthComponent::SetRhythmicSlotGain(int32 SlotIndex, fl
 	}
 }
 
-void UHarmonicConvergenceSynthComponent::SetRhythmicSlotTriggerProbability(int32 SlotIndex, float TriggerProbability)
+void UHarmonicConvergenceSynthComponent::SetRhythmicSlotVariationChance(int32 SlotIndex, float VariationChance)
 {
 	FScopeLock Lock(&AudioLock);
 	if (SlotIndex >= 0 && SlotIndex < MaxRhythmicSlots)
 	{
-		RhythmicSlots[SlotIndex].TriggerProbability = FMath::Clamp(TriggerProbability, 0.0f, 1.0f);
+		RhythmicSlots[SlotIndex].VariationChance = FMath::Clamp(VariationChance, 0.0f, 1.0f);
 	}
 }
 
-void UHarmonicConvergenceSynthComponent::GetLastBeatState(int32& OutBeatStep, uint32& OutFiredSlotMask) const
+void UHarmonicConvergenceSynthComponent::GetLastBeatState(int32& OutBeatStep, uint32& OutGhostSlotMask) const
 {
 	FScopeLock Lock(&AudioLock);
 	OutBeatStep = CurrentBeatStep;
-	OutFiredSlotMask = LastStepFiredMask;
+	OutGhostSlotMask = LastStepGhostMask;
 }
 
 int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
@@ -566,22 +566,21 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 			}
 
 			const int32 StepBit = (1 << CurrentBeatStep);
-			uint32 FiredMask = 0;
+			uint32 GhostMask = 0;
 			for (int32 SlotIndex = 0; SlotIndex < MaxRhythmicSlots; ++SlotIndex)
 			{
 				FRhythmicPulseDSP& Slot = RhythmicSlots[SlotIndex];
 				if (Slot.bIsActive && (Slot.RhythmicPatternMask & StepBit))
 				{
-					const bool bShouldFire = (Slot.TriggerProbability >= 1.0f) ||
-						(Slot.TriggerProbability > 0.0f && FMath::FRand() < Slot.TriggerProbability);
-					if (bShouldFire)
+					const bool bIsGhost = (Slot.VariationChance > 0.0f && FMath::FRand() < Slot.VariationChance);
+					if (bIsGhost)
 					{
-						Slot.Trigger();
-						FiredMask |= (1u << SlotIndex);
+						GhostMask |= (1u << SlotIndex);
 					}
+					Slot.Trigger(bIsGhost ? 0.42f : 1.0f);
 				}
 			}
-			LastStepFiredMask = FiredMask;
+			LastStepGhostMask = GhostMask;
 		}
 
 		for (int32 i = 0; i < 3; ++i)
@@ -772,8 +771,8 @@ bool FHarmonicVoiceLeadingTest::RunTest(const FString& Parameters)
 
 	Synth->SetConvergenceEnergy(1.5f);
 	Synth->SetOverdriveIntensity(1.0f);
-	Synth->SetRhythmicPulseSlot(0, true, 0xFFFF, 130.81f, 0.0f, EVoiceTimbreProfile::SubBassPad, 1.0f, EChordVoiceRole::LowestVoice, 0, 1.0f);
-	Synth->SetRhythmicPulseSlot(1, true, 0xFFFF, 261.63f, 0.0f, EVoiceTimbreProfile::CrystallineChime, 1.0f, EChordVoiceRole::HighestVoice, 2, 0.0f);
+	Synth->SetRhythmicPulseSlot(0, true, 0xFFFF, 130.81f, 0.0f, EVoiceTimbreProfile::SubBassPad, 1.0f, EChordVoiceRole::LowestVoice, 0, 0.0f);
+	Synth->SetRhythmicPulseSlot(1, true, 0xFFFF, 130.81f, 0.0f, EVoiceTimbreProfile::SubBassPad, 1.0f, EChordVoiceRole::LowestVoice, 1, 1.0f);
 	Synth->BeatClockPhase = 0.9999f;
 	float AudioBuffer[512] = {};
 	Synth->OnGenerateAudio(AudioBuffer, 512);
@@ -782,10 +781,10 @@ bool FHarmonicVoiceLeadingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Finite DSP sample"), FMath::IsFinite(Sample));
 	}
 	int32 StepAfter = -1;
-	uint32 FiredMask = 0;
-	Synth->GetLastBeatState(StepAfter, FiredMask);
-	TestTrue(TEXT("Probability 1.0 always fires and 0.0 never fires"),
-		(FiredMask & (1u << 0)) != 0 && (FiredMask & (1u << 1)) == 0);
+	uint32 GhostMask = 0;
+	Synth->GetLastBeatState(StepAfter, GhostMask);
+	TestTrue(TEXT("VariationChance 0.0 is full accent, 1.0 on bass triggers ghost note without muting"),
+		(GhostMask & (1u << 0)) == 0 && (GhostMask & (1u << 1)) != 0 && Synth->RhythmicSlots[1].Envelope > 0.0f);
 
 	return true;
 }

@@ -179,22 +179,6 @@ EChordVoiceRole AHarmonicConvergenceAudioManager::GetEffectiveVoiceRole(const AH
 	return Station->ChordVoiceRole;
 }
 
-float AHarmonicConvergenceAudioManager::GetEffectiveTriggerProbability(float BaseProbability, int32 ActiveCrystalCount) const
-{
-	const float ClampedBase = FMath::Clamp(BaseProbability, 0.0f, 1.0f);
-	if (ActiveCrystalCount <= ProbabilityRampStartCrystals)
-	{
-		return 1.0f;
-	}
-	if (ProbabilityRampFullCrystals <= ProbabilityRampStartCrystals || ActiveCrystalCount >= ProbabilityRampFullCrystals)
-	{
-		return ClampedBase;
-	}
-	const float RampAlpha = static_cast<float>(ActiveCrystalCount - ProbabilityRampStartCrystals)
-		/ static_cast<float>(ProbabilityRampFullCrystals - ProbabilityRampStartCrystals);
-	return FMath::Lerp(1.0f, ClampedBase, RampAlpha);
-}
-
 void AHarmonicConvergenceAudioManager::HandleStationPressedChanged(AHarmonicStationActor* Station, bool bPressed)
 {
 	if (!Station)
@@ -281,21 +265,17 @@ void AHarmonicConvergenceAudioManager::HandleCrystalActivated(AHarmonicCrystalAc
 		}
 	};
 
-	bool bSwappedOldest = false;
 	if (UnitActiveStations.Num() >= MaxActiveCrystalsPerStation)
 	{
 		DeactivateOldestIn(UnitActiveStations);
-		bSwappedOldest = true;
 	}
 	else if (AllOtherActiveStations.Num() >= MaxActiveCrystals)
 	{
 		DeactivateOldestIn(AllOtherActiveStations);
-		bSwappedOldest = true;
 	}
 
 	if (ProceduralSynthComponent)
 	{
-		const int32 ActiveAfterIgnition = AllOtherActiveStations.Num() + (bSwappedOldest ? 0 : 1);
 		ProceduralSynthComponent->SetRhythmicPulseSlot(
 			Station->StationIndex,
 			true,
@@ -306,7 +286,7 @@ void AHarmonicConvergenceAudioManager::HandleCrystalActivated(AHarmonicCrystalAc
 			1.0f,
 			GetEffectiveVoiceRole(Station),
 			Station->OctaveOffset,
-			GetEffectiveTriggerProbability(Station->TriggerProbability, ActiveAfterIgnition));
+			Station->VariationChance);
 		ProceduralSynthComponent->TriggerVoiceIgnition(Station->StationIndex);
 	}
 
@@ -378,21 +358,16 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 
 	UpdateGameAndSound(DeltaTime);
 
-	// 16-Step Beat Synchronization: pulse active crystals that actually fired on the current 16th-note step
+	// 16-Step Beat Synchronization: pulse active crystals whose station pattern matches the current 16th-note step (softer on ghost notes)
 	if (ProceduralSynthComponent)
 	{
 		int32 CurrentStep = 0;
-		uint32 FiredSlotMask = 0;
-		ProceduralSynthComponent->GetLastBeatState(CurrentStep, FiredSlotMask);
+		uint32 GhostSlotMask = 0;
+		ProceduralSynthComponent->GetLastBeatState(CurrentStep, GhostSlotMask);
 		if (CurrentStep != LastBeatStep)
 		{
 			LastBeatStep = CurrentStep;
-			auto DidStationFire = [FiredSlotMask](const AHarmonicStationActor* Station) -> bool
-			{
-				return Station && Station->IsCrystalActive()
-					&& Station->StationIndex >= 0 && Station->StationIndex < 32
-					&& ((FiredSlotMask & (1u << Station->StationIndex)) != 0);
-			};
+			const int32 StepBit = (1 << CurrentStep);
 
 			// Broadcast musical beat pulse to all physical station ESP32s on every quarter-note
 			if (CurrentStep % 4 == 0)
@@ -411,7 +386,7 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 					FLinearColor BeatColor = GetModalAtmosphereColor(ScaleMode, (CurrentStep / 4) % 6);
 					for (AHarmonicStationActor* Station : Stations)
 					{
-						if (DidStationFire(Station))
+						if (Station && Station->IsCrystalActive() && (Station->RhythmicPatternMask & StepBit))
 						{
 							BeatColor = Station->StreamColor;
 							break;
@@ -446,12 +421,14 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 
 			for (AHarmonicStationActor* Station : Stations)
 			{
-				if (DidStationFire(Station))
+				if (Station && Station->IsCrystalActive() && (Station->RhythmicPatternMask & StepBit))
 				{
-					const float PulseStrength = (Station->TimbreProfile == EVoiceTimbreProfile::SubBassPad) ? 1.6f
+					const bool bIsGhost = (Station->StationIndex >= 0 && Station->StationIndex < 32)
+						&& ((GhostSlotMask & (1u << Station->StationIndex)) != 0);
+					const float BasePulse = (Station->TimbreProfile == EVoiceTimbreProfile::SubBassPad) ? 1.6f
 						: (Station->TimbreProfile == EVoiceTimbreProfile::VortexSweep) ? 1.5f
 						: (Station->TimbreProfile == EVoiceTimbreProfile::CrystallineChime) ? 1.4f : 1.15f;
-					Station->CrystalActor->TriggerBeatPulse(PulseStrength);
+					Station->CrystalActor->TriggerBeatPulse(BasePulse * (bIsGhost ? 0.55f : 1.0f));
 				}
 			}
 		}
@@ -506,6 +483,7 @@ void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 			{
 				const float AudioFadeAlpha = FMath::Clamp(Station->CrystalActor->RemainingLifespan / 6.0f, 0.0f, 1.0f);
 				ProceduralSynthComponent->SetRhythmicSlotGain(Station->StationIndex, AudioFadeAlpha);
+				ProceduralSynthComponent->SetRhythmicSlotVariationChance(Station->StationIndex, Station->VariationChance);
 			}
 		}
 
@@ -526,19 +504,6 @@ void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 		}
 
 		Station->UpdateBeam();
-	}
-
-	if (ProceduralSynthComponent && ActiveLoopingCrystalCount > 0)
-	{
-		for (AHarmonicStationActor* Station : Stations)
-		{
-			if (Station && Station->IsCrystalActive())
-			{
-				ProceduralSynthComponent->SetRhythmicSlotTriggerProbability(
-					Station->StationIndex,
-					GetEffectiveTriggerProbability(Station->TriggerProbability, ActiveLoopingCrystalCount));
-			}
-		}
 	}
 
 	UpdateModalHarmonyAndVisuals(DeltaTime, TimbreCounts, CombinedActiveSourceCount);

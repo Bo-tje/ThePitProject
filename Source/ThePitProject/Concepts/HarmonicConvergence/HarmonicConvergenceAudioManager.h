@@ -75,14 +75,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup", meta = (ClampMin = "1", ClampMax = "4"))
 	int32 MaxActiveCrystalsPerStation = 2;
 
-	// Up to this many active crystals, every crystal fires at 100% so solo/duo players never feel missing beats
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup", meta = (ClampMin = "0", ClampMax = "12"))
-	int32 ProbabilityRampStartCrystals = 2;
-
-	// At or above this many active crystals, each station reaches its full configured TriggerProbability
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup", meta = (ClampMin = "1", ClampMax = "12"))
-	int32 ProbabilityRampFullCrystals = 5;
-
 	// --- Hardware Sync Defaults (Applied to Stations/Crystals & ESP32s) ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup", meta = (ClampMin = "0.1"))
 	float CrystalChargeTimeSeconds = 2.0f;
@@ -231,7 +223,6 @@ private:
 	void DiscoverStations();
 	void ApplyHarmonicScaleFrequencies();
 	EChordVoiceRole GetEffectiveVoiceRole(const AHarmonicStationActor* Station) const;
-	float GetEffectiveTriggerProbability(float BaseProbability, int32 ActiveCrystalCount) const;
 	void UpdateGameAndSound(float DeltaTime);
 	void UpdateAttractMode(float DeltaTime, int32 ActiveLoopers);
 	void UpdateModalHarmonyAndVisuals(float DeltaTime, const int32 TimbreCounts[4], int32 CombinedActiveSources);
