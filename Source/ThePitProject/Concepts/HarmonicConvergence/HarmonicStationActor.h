@@ -57,6 +57,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config")
 	int32 RhythmicPatternMask = 0x1111;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (InlineEditConditionToggle))
+	bool bOverrideTriggerProbability = false;
+
+	// Probability (0..1) that an active step in RhythmicPatternMask actually fires on each beat (auto-assigned per preset unless overridden)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bOverrideTriggerProbability"))
+	float TriggerProbability = 1.0f;
+
 	// Linked AHarmonicCrystalActor in the scene
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config")
 	TObjectPtr<AHarmonicCrystalActor> CrystalActor = nullptr;

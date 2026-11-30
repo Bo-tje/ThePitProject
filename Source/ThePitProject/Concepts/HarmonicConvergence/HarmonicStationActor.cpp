@@ -61,44 +61,45 @@ void AHarmonicStationActor::ApplyDefaultPresetForIndex()
 		int32 PatternMask;
 		EChordVoiceRole VoiceRole;
 		int32 OctaveOffset;
+		float TriggerProbability;
 	};
 
 	static const FStationPreset Presets[24] = {
 		// Unit 1 (0–3): South Station - Beats / Sub-Bass
-		{ TEXT("player1"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.9f, 1.0f),  0x1111, EChordVoiceRole::LowestVoice,  0 },
-		{ TEXT("player2"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.6f, 1.0f),  0x0449, EChordVoiceRole::LowestVoice,  1 },
-		{ TEXT("player3"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.1f, 0.4f, 1.0f),  0x1010, EChordVoiceRole::MiddleVoice,  2 },
-		{ TEXT("player4"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.8f, 0.9f),  0x4444, EChordVoiceRole::HighestVoice, 3 },
+		{ TEXT("player1"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.9f, 1.0f),  0x1111, EChordVoiceRole::LowestVoice,  0, 1.00f }, // 4-on-the-floor kick anchor
+		{ TEXT("player2"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.6f, 1.0f),  0x0449, EChordVoiceRole::LowestVoice,  1, 0.85f }, // Steady FM bassline
+		{ TEXT("player3"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.1f, 0.4f, 1.0f),  0x1010, EChordVoiceRole::MiddleVoice,  2, 0.85f }, // Backbeat snare / rim
+		{ TEXT("player4"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 0.8f, 0.9f),  0x4444, EChordVoiceRole::HighestVoice, 3, 0.65f }, // Offbeat kick fill
 
 		// Unit 2 (4–7): South-East Station - Bass & Percussive Groove
-		{ TEXT("player5"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.2f, 0.5f, 1.0f),  0x0481, EChordVoiceRole::LowestVoice,  1 },
-		{ TEXT("player6"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 1.0f, 0.8f),  0x2041, EChordVoiceRole::MiddleVoice,  2 },
-		{ TEXT("player7"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.3f, 0.2f, 0.9f),  0x0905, EChordVoiceRole::LowestVoice,  3 },
-		{ TEXT("player8"),  EVoiceTimbreProfile::CrystallineChime, FLinearColor(1.0f, 0.6f, 0.0f),  0x1010, EChordVoiceRole::HighestVoice, 2 },
+		{ TEXT("player5"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.2f, 0.5f, 1.0f),  0x0481, EChordVoiceRole::LowestVoice,  1, 0.75f },
+		{ TEXT("player6"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.0f, 1.0f, 0.8f),  0x2041, EChordVoiceRole::MiddleVoice,  2, 0.70f },
+		{ TEXT("player7"),  EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.3f, 0.2f, 0.9f),  0x0905, EChordVoiceRole::LowestVoice,  3, 0.60f },
+		{ TEXT("player8"),  EVoiceTimbreProfile::CrystallineChime, FLinearColor(1.0f, 0.6f, 0.0f),  0x1010, EChordVoiceRole::HighestVoice, 2, 0.50f },
 
 		// Unit 3 (8–11): North-East Station - Acoustic Percussion & Chimes
-		{ TEXT("player9"),  EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.9f, 0.8f, 0.1f),  0x5555, EChordVoiceRole::HighestVoice, 3 },
-		{ TEXT("player10"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(1.0f, 0.45f, 0.1f), 0xAAAA, EChordVoiceRole::MiddleVoice,  1 },
-		{ TEXT("player11"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.1f, 0.5f),  0x4444, EChordVoiceRole::LowestVoice,  2 },
-		{ TEXT("player12"), EVoiceTimbreProfile::WarmPad,          FLinearColor(1.0f, 0.2f, 0.3f),  0x0001, EChordVoiceRole::HighestVoice, 4 },
+		{ TEXT("player9"),  EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.9f, 0.8f, 0.1f),  0x5555, EChordVoiceRole::HighestVoice, 3, 0.50f },
+		{ TEXT("player10"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(1.0f, 0.45f, 0.1f), 0xAAAA, EChordVoiceRole::MiddleVoice,  1, 0.50f },
+		{ TEXT("player11"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.1f, 0.5f),  0x4444, EChordVoiceRole::LowestVoice,  2, 0.80f },
+		{ TEXT("player12"), EVoiceTimbreProfile::WarmPad,          FLinearColor(1.0f, 0.2f, 0.3f),  0x0001, EChordVoiceRole::HighestVoice, 4, 1.00f }, // Downbeat-only pad anchor
 
 		// Unit 4 (12–15): North Station - Harmonic Warm Pads
-		{ TEXT("player13"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.8f, 0.1f, 0.8f),  0x4108, EChordVoiceRole::LowestVoice,  2 },
-		{ TEXT("player14"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.6f, 0.1f, 0.9f),  0x0410, EChordVoiceRole::MiddleVoice,  2 },
-		{ TEXT("player15"), EVoiceTimbreProfile::WarmPad,          FLinearColor(1.0f, 0.3f, 0.6f),  0x1084, EChordVoiceRole::HighestVoice, 4 },
-		{ TEXT("player16"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.7f, 0.2f, 0.7f),  0x4040, EChordVoiceRole::LowestVoice,  1 },
+		{ TEXT("player13"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.8f, 0.1f, 0.8f),  0x4108, EChordVoiceRole::LowestVoice,  2, 0.75f },
+		{ TEXT("player14"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.6f, 0.1f, 0.9f),  0x0410, EChordVoiceRole::MiddleVoice,  2, 0.85f },
+		{ TEXT("player15"), EVoiceTimbreProfile::WarmPad,          FLinearColor(1.0f, 0.3f, 0.6f),  0x1084, EChordVoiceRole::HighestVoice, 4, 0.75f },
+		{ TEXT("player16"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.7f, 0.2f, 0.7f),  0x4040, EChordVoiceRole::LowestVoice,  1, 0.85f },
 
 		// Unit 5 (16–19): North-West Station - Melodic Leads & Vortex Sweeps
-		{ TEXT("player17"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.4f, 0.2f),  0x0101, EChordVoiceRole::MiddleVoice,  3 },
-		{ TEXT("player18"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(0.1f, 1.0f, 0.4f),  0x0A28, EChordVoiceRole::HighestVoice, 4 },
-		{ TEXT("player19"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.3f, 1.0f, 0.7f),  0x2492, EChordVoiceRole::LowestVoice,  2 },
-		{ TEXT("player20"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(1.0f, 1.0f, 1.0f),  0xD000, EChordVoiceRole::MiddleVoice,  3 },
+		{ TEXT("player17"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.4f, 0.2f),  0x0101, EChordVoiceRole::MiddleVoice,  3, 0.85f },
+		{ TEXT("player18"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(0.1f, 1.0f, 0.4f),  0x0A28, EChordVoiceRole::HighestVoice, 4, 0.50f },
+		{ TEXT("player19"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.3f, 1.0f, 0.7f),  0x2492, EChordVoiceRole::LowestVoice,  2, 0.50f },
+		{ TEXT("player20"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(1.0f, 1.0f, 1.0f),  0xD000, EChordVoiceRole::MiddleVoice,  3, 0.50f },
 
 		// Unit 6 (20–23): South-West Station - Crystalline Resonances & Shimmers
-		{ TEXT("player21"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.2f, 0.8f, 1.0f),  0x5050, EChordVoiceRole::MiddleVoice,  2 },
-		{ TEXT("player22"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.5f, 1.0f),  0x0220, EChordVoiceRole::HighestVoice, 3 },
-		{ TEXT("player23"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(1.0f, 0.8f, 0.3f),  0x1441, EChordVoiceRole::LowestVoice,  4 },
-		{ TEXT("player24"), EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.3f, 1.0f, 0.5f),  0x8888, EChordVoiceRole::LowestVoice,  1 }
+		{ TEXT("player21"), EVoiceTimbreProfile::CrystallineChime, FLinearColor(0.2f, 0.8f, 1.0f),  0x5050, EChordVoiceRole::MiddleVoice,  2, 0.50f },
+		{ TEXT("player22"), EVoiceTimbreProfile::WarmPad,          FLinearColor(0.9f, 0.5f, 1.0f),  0x0220, EChordVoiceRole::HighestVoice, 3, 0.85f },
+		{ TEXT("player23"), EVoiceTimbreProfile::VortexSweep,      FLinearColor(1.0f, 0.8f, 0.3f),  0x1441, EChordVoiceRole::LowestVoice,  4, 0.50f },
+		{ TEXT("player24"), EVoiceTimbreProfile::SubBassPad,       FLinearColor(0.3f, 1.0f, 0.5f),  0x8888, EChordVoiceRole::LowestVoice,  1, 0.70f }
 	};
 
 	const int32 ClampedIdx = FMath::Clamp(StationIndex, 0, 23);
@@ -110,6 +111,10 @@ void AHarmonicStationActor::ApplyDefaultPresetForIndex()
 	RhythmicPatternMask = Presets[ClampedIdx].PatternMask;
 	ChordVoiceRole = Presets[ClampedIdx].VoiceRole;
 	OctaveOffset = Presets[ClampedIdx].OctaveOffset;
+	if (!bOverrideTriggerProbability)
+	{
+		TriggerProbability = Presets[ClampedIdx].TriggerProbability;
+	}
 	// Spread the 6 perimeter units around the stereo field (-0.85 .. +0.85)
 	const int32 UnitIdx = ClampedIdx / 4;
 	PanPosition = -0.85f + (static_cast<float>(UnitIdx) / 5.0f) * 1.70f;

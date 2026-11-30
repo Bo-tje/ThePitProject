@@ -147,6 +147,7 @@ struct FRhythmicPulseDSP
 {
 	bool bIsActive = false;
 	int32 RhythmicPatternMask = 0x1111;
+	float TriggerProbability = 1.0f;
 	float BaseFrequencyHz = 130.81f;
 	EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch;
 	int32 OctaveOffset = 2;
@@ -222,9 +223,10 @@ public:
 	void TriggerEchoRipple(float ChimeFrequencyHz, float StereoPan = 0.0f, int32 VoiceIndex = 0);
 
 	UFUNCTION(BlueprintCallable, Category = "Harmonics|Synth")
-	void SetRhythmicPulseSlot(int32 SlotIndex, bool bActive, int32 RhythmicMask = 0x1111, float NoteFrequencyHz = 130.81f, float StereoPan = 0.0f, EVoiceTimbreProfile TimbreProfile = EVoiceTimbreProfile::SubBassPad, float Gain = 1.0f, EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch, int32 OctaveOffset = 2);
+	void SetRhythmicPulseSlot(int32 SlotIndex, bool bActive, int32 RhythmicMask = 0x1111, float NoteFrequencyHz = 130.81f, float StereoPan = 0.0f, EVoiceTimbreProfile TimbreProfile = EVoiceTimbreProfile::SubBassPad, float Gain = 1.0f, EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch, int32 OctaveOffset = 2, float TriggerProbability = 1.0f);
 
 	void SetRhythmicSlotGain(int32 SlotIndex, float Gain);
+	void SetRhythmicSlotTriggerProbability(int32 SlotIndex, float TriggerProbability);
 
 	UFUNCTION(BlueprintCallable, Category = "Harmonics|Synth")
 	void SetMasterBPM(float NewBPM) { MasterTempoBPM = FMath::Clamp(NewBPM, 40.0f, 200.0f); }
@@ -233,6 +235,7 @@ public:
 	void SetRootFrequencyHz(float NewRootFreqHz) { RootFrequencyHz = FMath::Clamp(NewRootFreqHz, 32.0f, 261.63f); }
 
 	int32 GetCurrentBeatStep() const { return CurrentBeatStep; }
+	void GetLastBeatState(int32& OutBeatStep, uint32& OutFiredSlotMask) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio")
 	bool bEnableChordProgression = true;
@@ -292,6 +295,7 @@ private:
 	float MasterTempoBPM = 120.0f;
 	float BeatClockPhase = 0.0f;
 	int32 CurrentBeatStep = 0;
+	uint32 LastStepFiredMask = 0;
 
 	float RootFrequencyHz = 65.41f;
 	float CurrentChordRootRatio = 1.0f;
