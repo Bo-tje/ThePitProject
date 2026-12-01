@@ -7,6 +7,7 @@
 #include "HarmonicConvergenceAudioManager.generated.h"
 
 class UHarmonicConvergenceSynthComponent;
+class UHarmonicSampleEngineComponent;
 class AHarmonicCrystalActor;
 class USoundBase;
 class UAudioComponent;
@@ -50,14 +51,17 @@ public:
 	TObjectPtr<UHarmonicConvergenceSynthComponent> ProceduralSynthComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Harmonics|Audio")
+	TObjectPtr<UHarmonicSampleEngineComponent> SampleEngineComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Harmonics|Audio")
 	TObjectPtr<UAudioComponent> IdleAudioComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup")
 	float MasterBPM = 120.0f;
 
-	// Dynamically glides MasterBPM between MinDynamicBPM and MaxDynamicBPM based on active Scale Mode, rhythmic timbre drive, and crowd energy
+	// Dynamically glides MasterBPM between MinDynamicBPM and MaxDynamicBPM (disabled by default so Sequencer stems stay locked to MasterBPM)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup")
-	bool bEnableDynamicBPM = true;
+	bool bEnableDynamicBPM = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Setup", meta = (ClampMin = "60.0", ClampMax = "140.0", EditCondition = "bEnableDynamicBPM"))
 	float MinDynamicBPM = 90.0f;
@@ -238,6 +242,7 @@ private:
 	void HandleCrystalExpired(AHarmonicCrystalActor* Crystal);
 
 	int32 LastBeatStep = -1;
+	int32 ActiveLoopingCrystalCount = 0;
 	float LastSyncedHardwareBPM = -1.0f;
 	float LastCrystalActivationTimestamp = -10.0f;
 	int32 LastActivatedStationIndex = INDEX_NONE;

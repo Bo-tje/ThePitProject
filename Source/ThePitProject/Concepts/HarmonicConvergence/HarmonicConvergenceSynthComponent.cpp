@@ -241,6 +241,7 @@ bool UHarmonicConvergenceSynthComponent::Init(int32& SampleRate)
 	{
 		FScopeLock Lock(&AudioLock);
 		CurrentMeasureIndex = 0;
+		TotalMeasureCount = 0;
 		CurrentScaleDegree = 0;
 		InitializeVoicing_Unlocked();
 	}
@@ -507,11 +508,12 @@ void UHarmonicConvergenceSynthComponent::SetRhythmicSlotVariationChance(int32 Sl
 	}
 }
 
-void UHarmonicConvergenceSynthComponent::GetLastBeatState(int32& OutBeatStep, uint32& OutGhostSlotMask) const
+void UHarmonicConvergenceSynthComponent::GetLastBeatState(int32& OutBeatStep, uint32& OutGhostSlotMask, int32& OutTotalMeasureCount) const
 {
 	FScopeLock Lock(&AudioLock);
 	OutBeatStep = CurrentBeatStep;
 	OutGhostSlotMask = LastStepGhostMask;
+	OutTotalMeasureCount = TotalMeasureCount;
 }
 
 int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
@@ -558,6 +560,7 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 			if (CurrentBeatStep == 0)
 			{
 				CurrentMeasureIndex++;
+				TotalMeasureCount++;
 				if (bEnableChordProgression && CurrentMeasureIndex >= FMath::Max(1, BarsPerChord))
 				{
 					CurrentMeasureIndex = 0;
@@ -780,9 +783,9 @@ bool FHarmonicVoiceLeadingTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Finite DSP sample"), FMath::IsFinite(Sample));
 	}
-	int32 StepAfter = -1;
+	int32 StepAfter = -1, MeasureAfter = -1;
 	uint32 GhostMask = 0;
-	Synth->GetLastBeatState(StepAfter, GhostMask);
+	Synth->GetLastBeatState(StepAfter, GhostMask, MeasureAfter);
 	TestTrue(TEXT("VariationChance 0.0 is full accent, 1.0 on bass triggers ghost note without muting"),
 		(GhostMask & (1u << 0)) == 0 && (GhostMask & (1u << 1)) != 0 && Synth->RhythmicSlots[1].Envelope > 0.0f);
 

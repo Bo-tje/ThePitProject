@@ -64,6 +64,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bOverrideVariationChance"))
 	float VariationChance = 0.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (InlineEditConditionToggle))
+	bool bOverrideSequencerPattern = false;
+
+	// Sequencer stem pattern index (0..15 for Seq_*_0..15, or -1 to disable Sequencer loop on this station)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config", meta = (ClampMin = "-1", ClampMax = "15", EditCondition = "bOverrideSequencerPattern"))
+	int32 SequencerPatternIndex = -1;
+
 	// Linked AHarmonicCrystalActor in the scene
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station|Config")
 	TObjectPtr<AHarmonicCrystalActor> CrystalActor = nullptr;

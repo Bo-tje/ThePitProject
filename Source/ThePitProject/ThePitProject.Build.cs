@@ -21,6 +21,16 @@ public class ThePitProject : ModuleRules
 			"Niagara"
 		});
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"Slate",
+				"SlateCore",
+				"UnrealEd",
+				"WorkspaceMenuStructure"
+			});
+		}
+
 		PublicIncludePaths.AddRange(new string[] {
 			ModuleDirectory,
 			System.IO.Path.Combine(ModuleDirectory, "Core"),

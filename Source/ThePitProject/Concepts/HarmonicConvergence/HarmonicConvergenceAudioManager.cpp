@@ -1,5 +1,6 @@
 #include "HarmonicConvergenceAudioManager.h"
 #include "HarmonicConvergenceSynthComponent.h"
+#include "HarmonicSampleEngineComponent.h"
 #include "InputManagerSubSystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
@@ -14,6 +15,9 @@ AHarmonicConvergenceAudioManager::AHarmonicConvergenceAudioManager()
 
 	ProceduralSynthComponent = CreateDefaultSubobject<UHarmonicConvergenceSynthComponent>(TEXT("ProceduralConvergenceSynth"));
 	SetRootComponent(ProceduralSynthComponent);
+
+	SampleEngineComponent = CreateDefaultSubobject<UHarmonicSampleEngineComponent>(TEXT("HarmonicSampleEngine"));
+	SampleEngineComponent->SetupAttachment(RootComponent);
 
 	IdleAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("IdleSoundscapeAudio"));
 	IdleAudioComponent->SetupAttachment(RootComponent);
@@ -274,8 +278,23 @@ void AHarmonicConvergenceAudioManager::HandleCrystalActivated(AHarmonicCrystalAc
 		DeactivateOldestIn(AllOtherActiveStations);
 	}
 
+	if (SampleEngineComponent && ProceduralSynthComponent)
+	{
+		int32 CurStep = 0, CurMeasure = 0;
+		uint32 UnusedGhost = 0;
+		ProceduralSynthComponent->GetLastBeatState(CurStep, UnusedGhost, CurMeasure);
+		SampleEngineComponent->ActivateSequencerForStation(
+			Station,
+			CurStep,
+			CurMeasure,
+			MasterBPM,
+			FMath::Max(1, ActiveLoopingCrystalCount + 1),
+			bIsHarmonicOverdrive);
+	}
+
 	if (ProceduralSynthComponent)
 	{
+		const float InitialSlotGain = (SampleEngineComponent && SampleEngineComponent->ShouldMuteSynthForStation(Station)) ? 0.0f : 1.0f;
 		ProceduralSynthComponent->SetRhythmicPulseSlot(
 			Station->StationIndex,
 			true,
@@ -283,7 +302,7 @@ void AHarmonicConvergenceAudioManager::HandleCrystalActivated(AHarmonicCrystalAc
 			Station->BaseFrequencyHz,
 			Station->PanPosition,
 			Station->TimbreProfile,
-			1.0f,
+			InitialSlotGain,
 			GetEffectiveVoiceRole(Station),
 			Station->OctaveOffset,
 			Station->VariationChance);
@@ -325,6 +344,41 @@ void AHarmonicConvergenceAudioManager::HandleCrystalExpired(AHarmonicCrystalActo
 		ProceduralSynthComponent->TriggerEchoRipple(LiveFreqHz * 2.0f, Station->PanPosition, Station->StationIndex);
 		ProceduralSynthComponent->SetRhythmicPulseSlot(Station->StationIndex, false);
 	}
+	if (SampleEngineComponent)
+	{
+		SampleEngineComponent->DeactivateSequencerForStation(Station->StationIndex);
+
+		// In monophonic mode, hand the Sequencer groove back to the newest remaining active Sequencer crystal (if any)
+		if (SampleEngineComponent->bMonophonicSequencer && ProceduralSynthComponent)
+		{
+			AHarmonicStationActor* FallbackSeqStation = nullptr;
+			float HighestRemainingLifespan = -1.0f;
+			for (AHarmonicStationActor* Candidate : Stations)
+			{
+				if (Candidate && Candidate != Station && Candidate->IsCrystalActive() && Candidate->SequencerPatternIndex >= 0 && Candidate->CrystalActor)
+				{
+					if (Candidate->CrystalActor->RemainingLifespan > HighestRemainingLifespan)
+					{
+						HighestRemainingLifespan = Candidate->CrystalActor->RemainingLifespan;
+						FallbackSeqStation = Candidate;
+					}
+				}
+			}
+			if (FallbackSeqStation)
+			{
+				int32 CurStep = 0, CurMeasure = 0;
+				uint32 UnusedGhost = 0;
+				ProceduralSynthComponent->GetLastBeatState(CurStep, UnusedGhost, CurMeasure);
+				SampleEngineComponent->ActivateSequencerForStation(
+					FallbackSeqStation,
+					CurStep,
+					CurMeasure,
+					MasterBPM,
+					FMath::Max(1, ActiveLoopingCrystalCount - 1),
+					bIsHarmonicOverdrive);
+			}
+		}
+	}
 
 	const int32 StationIdx = Stations.IndexOfByKey(Station);
 	const int32 TotalStCount = Stations.Num();
@@ -362,12 +416,24 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 	if (ProceduralSynthComponent)
 	{
 		int32 CurrentStep = 0;
+		int32 TotalMeasureCount = 0;
 		uint32 GhostSlotMask = 0;
-		ProceduralSynthComponent->GetLastBeatState(CurrentStep, GhostSlotMask);
+		ProceduralSynthComponent->GetLastBeatState(CurrentStep, GhostSlotMask, TotalMeasureCount);
 		if (CurrentStep != LastBeatStep)
 		{
 			LastBeatStep = CurrentStep;
 			const int32 StepBit = (1 << CurrentStep);
+
+			if (SampleEngineComponent)
+			{
+				SampleEngineComponent->HandleBeatStepForSequencers(
+					CurrentStep,
+					TotalMeasureCount,
+					MasterBPM,
+					Stations,
+					ActiveLoopingCrystalCount,
+					bIsHarmonicOverdrive);
+			}
 
 			// Broadcast musical beat pulse to all physical station ESP32s on every quarter-note
 			if (CurrentStep % 4 == 0)
@@ -425,10 +491,28 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 				{
 					const bool bIsGhost = (Station->StationIndex >= 0 && Station->StationIndex < 32)
 						&& ((GhostSlotMask & (1u << Station->StationIndex)) != 0);
-					const float BasePulse = (Station->TimbreProfile == EVoiceTimbreProfile::SubBassPad) ? 1.6f
-						: (Station->TimbreProfile == EVoiceTimbreProfile::VortexSweep) ? 1.5f
-						: (Station->TimbreProfile == EVoiceTimbreProfile::CrystallineChime) ? 1.4f : 1.15f;
-					Station->CrystalActor->TriggerBeatPulse(BasePulse * (bIsGhost ? 0.55f : 1.0f));
+
+					// Sequencer-owned stations pulse from real-time WAV transients instead of the old synth pattern mask
+					if (!SampleEngineComponent || !SampleEngineComponent->IsSequencerDrivingCrystalPulse(Station))
+					{
+						const float BasePulse = (Station->TimbreProfile == EVoiceTimbreProfile::SubBassPad) ? 1.6f
+							: (Station->TimbreProfile == EVoiceTimbreProfile::VortexSweep) ? 1.5f
+							: (Station->TimbreProfile == EVoiceTimbreProfile::CrystallineChime) ? 1.4f : 1.15f;
+						Station->CrystalActor->TriggerBeatPulse(BasePulse * (bIsGhost ? 0.55f : 1.0f));
+					}
+
+					if (SampleEngineComponent)
+					{
+						const float StationFadeAlpha = FMath::Clamp(Station->CrystalActor->RemainingLifespan / 6.0f, 0.0f, 1.0f);
+						SampleEngineComponent->TriggerArpStep(
+							Station,
+							ProceduralSynthComponent,
+							bIsGhost,
+							ConvergenceEnergy,
+							ActiveLoopingCrystalCount,
+							bIsHarmonicOverdrive,
+							StationFadeAlpha);
+					}
 				}
 			}
 		}
@@ -458,7 +542,7 @@ void AHarmonicConvergenceAudioManager::Tick(float DeltaTime)
 void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 {
 	ActiveVoiceCount = 0;
-	int32 ActiveLoopingCrystalCount = 0;
+	ActiveLoopingCrystalCount = 0;
 	int32 CombinedActiveSourceCount = 0;
 	float TotalModulationAccumulator = 0.0f;
 	int32 TimbreCounts[4] = { 0, 0, 0, 0 };
@@ -482,7 +566,8 @@ void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 			if (ProceduralSynthComponent)
 			{
 				const float AudioFadeAlpha = FMath::Clamp(Station->CrystalActor->RemainingLifespan / 6.0f, 0.0f, 1.0f);
-				ProceduralSynthComponent->SetRhythmicSlotGain(Station->StationIndex, AudioFadeAlpha);
+				const float SynthSlotGain = (SampleEngineComponent && SampleEngineComponent->ShouldMuteSynthForStation(Station)) ? 0.0f : AudioFadeAlpha;
+				ProceduralSynthComponent->SetRhythmicSlotGain(Station->StationIndex, SynthSlotGain);
 				ProceduralSynthComponent->SetRhythmicSlotVariationChance(Station->StationIndex, Station->VariationChance);
 			}
 		}
@@ -538,6 +623,16 @@ void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 	if (ProceduralSynthComponent)
 	{
 		ProceduralSynthComponent->SetOverdriveIntensity(OverdriveIntensity);
+	}
+
+	if (SampleEngineComponent)
+	{
+		SampleEngineComponent->UpdateSequencerCrossfades(
+			DeltaTime,
+			Stations,
+			ConvergenceEnergy,
+			ActiveLoopingCrystalCount,
+			bIsHarmonicOverdrive);
 	}
 
 	UpdateAttractMode(DeltaTime, ActiveLoopingCrystalCount);

@@ -235,7 +235,7 @@ public:
 	void SetRootFrequencyHz(float NewRootFreqHz) { RootFrequencyHz = FMath::Clamp(NewRootFreqHz, 32.0f, 261.63f); }
 
 	int32 GetCurrentBeatStep() const { return CurrentBeatStep; }
-	void GetLastBeatState(int32& OutBeatStep, uint32& OutGhostSlotMask) const;
+	void GetLastBeatState(int32& OutBeatStep, uint32& OutGhostSlotMask, int32& OutTotalMeasureCount) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio")
 	bool bEnableChordProgression = true;
@@ -315,6 +315,7 @@ private:
 	float ScaleModeDynamicBias[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	float ChordDegreeDynamicBias[7] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 	int32 CurrentMeasureIndex = 0;
+	int32 TotalMeasureCount = 0;
 	int32 CurrentScaleDegree = 0;
 	int32 CurrentVoicedSemitones[3] = { 0, 3, 7 };
 	int32 CurrentChordInversion = 0;
