@@ -7,8 +7,21 @@
 void UInputManagerSubSystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	StartTimeSeconds = FPlatformTime::Seconds();
 	StartOSCServer(TEXT("0.0.0.0"), 8000);
 	StartOSCClient(TargetClientIP, TargetClientPort);
+
+	// Periodically re-sync known units every 30s to eliminate ESP32 crystal clock drift
+	PeriodicSyncTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
+		{
+			if (UnitIPMap.Num() > 0)
+			{
+				RequestSync();
+			}
+			return true;
+		}),
+		30.0f);
 
 	// Prompt all sleeping/resting controllers on the network to transmit their current snapshot
 	RequestSync();
@@ -16,6 +29,11 @@ void UInputManagerSubSystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UInputManagerSubSystem::Deinitialize()
 {
+	if (PeriodicSyncTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(PeriodicSyncTickerHandle);
+		PeriodicSyncTickerHandle.Reset();
+	}
 	StopOSCServer();
 	StopOSCClient();
 	InputStateCache.Empty();
@@ -241,6 +259,8 @@ void UInputManagerSubSystem::SendSyncToIP(const FString& InIPAddress)
 		UOSCManager::AddInt32(SyncMsg, SyncConfig.IdleToAttractMs);
 		UOSCManager::AddInt32(SyncMsg, SyncConfig.MaxActivePerStation);
 		UOSCManager::AddFloat(SyncMsg, SyncConfig.MasterBPM);
+		const int32 HostTimeMs = static_cast<int32>(static_cast<uint32>((FPlatformTime::Seconds() - StartTimeSeconds) * 1000.0));
+		UOSCManager::AddInt32(SyncMsg, HostTimeMs);
 		OSCClient->SendOSCMessage(SyncMsg);
 	}
 }

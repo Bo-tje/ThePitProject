@@ -36,10 +36,10 @@ def make_sync_packet() -> bytes:
     tags = b",\x00\x00\x00"
     return addr + tags
 
-def make_smart_sync_packet(charge_ms: int, tap_cut_ms: int, idle_ms: int, max_active: int, bpm: float) -> bytes:
+def make_smart_sync_packet(charge_ms: int, tap_cut_ms: int, idle_ms: int, max_active: int, bpm: float, host_time_ms: int) -> bytes:
     addr = b"/pit/sync\x00\x00\x00"
-    tags = b",iiiif\x00\x00"
-    payload = struct.pack(">iiiif", charge_ms, tap_cut_ms, idle_ms, max_active, bpm)
+    tags = b",iiiifi\x00"
+    payload = struct.pack(">iiiifi", charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms)
     return addr + tags + payload
 
 def test_packet_alignments():
@@ -140,13 +140,22 @@ def test_battery_timeout_and_sync():
     print("[PASS] Battery timeout sleep and /pit/sync wake-up logic passed.")
 
 def test_smart_sync_packet():
-    pkt = make_smart_sync_packet(2500, 350, 15000, 3, 128.0)
+    pkt = make_smart_sync_packet(2500, 350, 15000, 3, 128.0, 98765)
     assert len(pkt) % 4 == 0, f"Smart sync packet length {len(pkt)} not 4-byte aligned"
     assert pkt[:12] == b"/pit/sync\x00\x00\x00"
-    assert pkt[12:20] == b",iiiif\x00\x00"
-    charge_ms, tap_cut_ms, idle_ms, max_active, bpm = struct.unpack(">iiiif", pkt[20:40])
-    assert (charge_ms, tap_cut_ms, idle_ms, max_active, bpm) == (2500, 350, 15000, 3, 128.0)
-    print("[PASS] Smart /pit/sync serialization & alignment passed.")
+    assert pkt[12:20] == b",iiiifi\x00"
+    charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms = struct.unpack(">iiiifi", pkt[20:44])
+    assert (charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms) == (2500, 350, 15000, 3, 128.0, 98765)
+
+    # Verify two controllers booted at different times converge to identical syncedNow
+    esp_a_boot_now, esp_b_boot_now = 1200, 84500
+    offset_a = (host_time_ms - esp_a_boot_now) & 0xFFFFFFFF
+    offset_b = (host_time_ms - esp_b_boot_now) & 0xFFFFFFFF
+    elapsed = 4321
+    synced_a = (esp_a_boot_now + elapsed + offset_a) & 0xFFFFFFFF
+    synced_b = (esp_b_boot_now + elapsed + offset_b) & 0xFFFFFFFF
+    assert synced_a == synced_b == (host_time_ms + elapsed)
+    print("[PASS] Smart /pit/sync serialization, alignment & shared-clock unison passed.")
 
 if __name__ == "__main__":
     test_packet_alignments()

@@ -3,7 +3,7 @@
 #include <OSCMessage.h>
 #include <esp_arduino_version.h>
 
-const int UNIT_ID = 1;
+const int UNIT_ID = 6;
 const bool DEBUG_OFFLINE_MODE = false;
 
 char ssid[] = "HarmonicInstallation";
@@ -16,7 +16,7 @@ const unsigned int inPort  = 8888;
 WiFiUDP Udp;
 
 const int BUTTON_COUNT = 4;
-const int BTN_PINS[BUTTON_COUNT] = { 21, 19, 18, 22 };
+const int BTN_PINS[BUTTON_COUNT] = { 18, 19, 21, 22 };
 const int LED_PINS[BUTTON_COUNT] = { 27, 26, 25, 33 };
 
 const int PWM_FREQ = 1000;
@@ -80,7 +80,7 @@ enum GlobalState {
 GlobalState globalState = STATE_ATTRACT_MODE;
 
 unsigned long lastGlobalActivityTime = 0;
-unsigned long attractPhaseStartTime  = 0;
+uint32_t hostClockOffsetMs           = 0;
 unsigned long lastBeatTickTime       = 0;
 
 char unitOscPath[32];
@@ -192,7 +192,6 @@ void updateLighting(unsigned long now) {
     globalState = STATE_INTERACTIVE_MODE;
   } else if (globalState == STATE_INTERACTIVE_MODE && (now - lastGlobalActivityTime >= idleToAttractMs)) {
     globalState = STATE_ATTRACT_MODE;
-    attractPhaseStartTime = now;
     for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
       BUTTONS[buttonIndex].lightMode = LIGHT_ATTRACT;
     }
@@ -200,11 +199,11 @@ void updateLighting(unsigned long now) {
   }
 
   if (globalState == STATE_ATTRACT_MODE) {
-    unsigned long attractElapsedMs = now - attractPhaseStartTime;
-    bool isCometPingPongPhase = ((attractElapsedMs / ATTRACT_CYCLE_MS) % 2) == 0;
+    uint32_t syncedNow = (uint32_t)now + hostClockOffsetMs;
+    bool isCometPingPongPhase = ((syncedNow / ATTRACT_CYCLE_MS) % 2) == 0;
 
     if (isCometPingPongPhase) {
-      float pingPongCycle = fmod((float)now / 350.0f, 6.0f);
+      float pingPongCycle = (float)(syncedNow % 2100UL) / 350.0f;
       float cometPosition = (pingPongCycle <= 3.0f) ? pingPongCycle : (6.0f - pingPongCycle);
 
       for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
@@ -213,7 +212,7 @@ void updateLighting(unsigned long now) {
         applyLedLinear(buttonIndex, gaussianBrightness * 0.85f);
       }
     } else {
-      float accordionWave = (sinf((float)now * 0.0035f) + 1.0f) * 0.5f;
+      float accordionWave = (sinf((float)(syncedNow % 1800UL) * (2.0f * PI / 1800.0f)) + 1.0f) * 0.5f;
       float outerButtonBrightness = accordionWave * 0.8f;
       float innerButtonBrightness = (1.0f - accordionWave) * 0.8f;
 
@@ -319,8 +318,6 @@ void setup() {
 #endif
   }
 
-  attractPhaseStartTime = millis();
-
   if (DEBUG_OFFLINE_MODE) {
     Serial.println("\n*** DEBUG_OFFLINE_MODE ACTIVE ***");
     Serial.println("- Wi-Fi connection skipped for fast bench testing.");
@@ -415,14 +412,17 @@ void loop() {
             float syncedBpm = constrain(incomingOsc.getFloat(4), 40.0f, 240.0f);
             fallbackBeatMs = 60000.0f / syncedBpm;
           }
-          Serial.printf("<<< [Sync] charge=%lums tapCut=%lums idle=%lums maxActive=%d beatMs=%.1f\n",
-                        chargeTimeMs, tapCutMaxMs, idleToAttractMs, maxActivePerStation, fallbackBeatMs);
+          if (incomingOsc.isInt(5)) {
+            hostClockOffsetMs = (uint32_t)incomingOsc.getInt(5) - (uint32_t)now;
+          }
+          Serial.printf("<<< [Sync] charge=%lums tapCut=%lums idle=%lums maxActive=%d beatMs=%.1f hostTime=%lums\n",
+                        chargeTimeMs, tapCutMaxMs, idleToAttractMs, maxActivePerStation, fallbackBeatMs,
+                        (unsigned long)((uint32_t)now + hostClockOffsetMs));
           triggerStateChange();
         } else if (incomingOsc.match("/pit/beat") || incomingOsc.match("/pit/clock/bar")) {
           lastBeatTickTime = now;
         } else if (incomingOsc.match("/pit/attract")) {
           globalState = STATE_ATTRACT_MODE;
-          attractPhaseStartTime = now;
           for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
             BUTTONS[buttonIndex].lightMode = LIGHT_ATTRACT;
           }

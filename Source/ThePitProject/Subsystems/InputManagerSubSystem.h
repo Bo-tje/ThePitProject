@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "OSCServer.h"
 #include "OSCClient.h"
@@ -129,6 +130,9 @@ private:
 
 	// Maps UnitId -> last known IP so /pit/sync reaches every active ESP32 on the network
 	TMap<int32, FString> UnitIPMap;
+
+	double StartTimeSeconds = 0.0;
+	FTSTicker::FDelegateHandle PeriodicSyncTickerHandle;
 
 	void SendSyncToIP(const FString& InIPAddress);
 	void OnNativeOSCMessageReceived(const FOSCMessage& Message, const FString& IPAddress, uint16 Port);
