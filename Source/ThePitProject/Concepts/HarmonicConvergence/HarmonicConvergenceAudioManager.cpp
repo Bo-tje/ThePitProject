@@ -764,6 +764,17 @@ void AHarmonicConvergenceAudioManager::UpdateAttractMode(float DeltaTime, int32 
 		}
 
 		InactivityDurationSeconds += DeltaTime;
+		if (!bGlobalAttractActive && InactivityDurationSeconds >= AttractModeTimeoutSeconds)
+		{
+			bGlobalAttractActive = true;
+			if (UGameInstance* GI = GetGameInstance())
+			{
+				if (UInputManagerSubSystem* InputSubsystem = GI->GetSubsystem<UInputManagerSubSystem>())
+				{
+					InputSubsystem->SendAttractState(true);
+				}
+			}
+		}
 	}
 	else
 	{
@@ -773,5 +784,16 @@ void AHarmonicConvergenceAudioManager::UpdateAttractMode(float DeltaTime, int32 
 		}
 
 		InactivityDurationSeconds = 0.0f;
+		if (bGlobalAttractActive)
+		{
+			bGlobalAttractActive = false;
+			if (UGameInstance* GI = GetGameInstance())
+			{
+				if (UInputManagerSubSystem* InputSubsystem = GI->GetSubsystem<UInputManagerSubSystem>())
+				{
+					InputSubsystem->SendAttractState(false);
+				}
+			}
+		}
 	}
 }

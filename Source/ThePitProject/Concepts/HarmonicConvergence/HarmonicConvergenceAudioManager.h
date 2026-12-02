@@ -246,4 +246,5 @@ private:
 	float LastSyncedHardwareBPM = -1.0f;
 	float LastCrystalActivationTimestamp = -10.0f;
 	int32 LastActivatedStationIndex = INDEX_NONE;
+	bool bGlobalAttractActive = false;
 };

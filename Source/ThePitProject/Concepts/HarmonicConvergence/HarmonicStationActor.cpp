@@ -255,7 +255,9 @@ void AHarmonicStationActor::SetPressed(bool bNewPressed)
 		if (bIsPressed)
 		{
 			const float StartRate = IsCrystalActive() ? MaxSpawnRate : SpawnRate;
-			BeamComponent->SetVariableVec3(FName(TEXT("User.BeamStartLocation")), GetActorLocation() - GetCrystalWorldLocation());
+			const FVector CrystalLoc = GetCrystalWorldLocation();
+			BeamComponent->SetWorldLocation(CrystalLoc);
+			BeamComponent->SetVariableVec3(FName(TEXT("User.BeamStartLocation")), GetActorLocation() - CrystalLoc);
 			BeamComponent->SetVariableFloat(FName(TEXT("User.mySpawnRate")), StartRate * SpawnMult);
 			BeamComponent->SetVariableFloat(FName(TEXT("User.myVortexForce")), VortexForce * VortexMult);
 		}
@@ -278,6 +280,10 @@ void AHarmonicStationActor::Tick(float DeltaTime)
 	{
 		return;
 	}
+
+	const FVector CrystalLoc = GetCrystalWorldLocation();
+	BeamComponent->SetWorldLocation(CrystalLoc);
+	BeamComponent->SetVariableVec3(FName(TEXT("User.BeamStartLocation")), GetActorLocation() - CrystalLoc);
 
 	float SpawnMult = 1.0f, VortexMult = 1.0f;
 	GetTimbreVisualMultipliers(TimbreProfile, SpawnMult, VortexMult);

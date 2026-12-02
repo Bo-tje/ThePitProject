@@ -36,10 +36,10 @@ def make_sync_packet() -> bytes:
     tags = b",\x00\x00\x00"
     return addr + tags
 
-def make_smart_sync_packet(charge_ms: int, tap_cut_ms: int, idle_ms: int, max_active: int, bpm: float, host_time_ms: int) -> bytes:
+def make_smart_sync_packet(charge_ms: int, tap_cut_ms: int, idle_ms: int, max_active: int, bpm: float, host_time_ms: int, global_attract_units: int = 0) -> bytes:
     addr = b"/pit/sync\x00\x00\x00"
-    tags = b",iiiifi\x00"
-    payload = struct.pack(">iiiifi", charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms)
+    tags = b",iiiifii\x00\x00\x00\x00"
+    payload = struct.pack(">iiiifii", charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms, global_attract_units)
     return addr + tags + payload
 
 def test_packet_alignments():
@@ -140,12 +140,12 @@ def test_battery_timeout_and_sync():
     print("[PASS] Battery timeout sleep and /pit/sync wake-up logic passed.")
 
 def test_smart_sync_packet():
-    pkt = make_smart_sync_packet(2500, 350, 15000, 3, 128.0, 98765)
+    pkt = make_smart_sync_packet(2500, 350, 15000, 3, 128.0, 98765, 4)
     assert len(pkt) % 4 == 0, f"Smart sync packet length {len(pkt)} not 4-byte aligned"
     assert pkt[:12] == b"/pit/sync\x00\x00\x00"
-    assert pkt[12:20] == b",iiiifi\x00"
-    charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms = struct.unpack(">iiiifi", pkt[20:44])
-    assert (charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms) == (2500, 350, 15000, 3, 128.0, 98765)
+    assert pkt[12:24] == b",iiiifii\x00\x00\x00\x00"
+    charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms, global_units = struct.unpack(">iiiifii", pkt[24:52])
+    assert (charge_ms, tap_cut_ms, idle_ms, max_active, bpm, host_time_ms, global_units) == (2500, 350, 15000, 3, 128.0, 98765, 4)
 
     # Verify two controllers booted at different times converge to identical syncedNow
     esp_a_boot_now, esp_b_boot_now = 1200, 84500

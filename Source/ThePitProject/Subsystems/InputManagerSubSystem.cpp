@@ -234,6 +234,19 @@ void UInputManagerSubSystem::SendACK(const FString& InIPAddress, int32 SequenceI
 	}
 }
 
+int32 UInputManagerSubSystem::GetMaxConnectedUnitId() const
+{
+	int32 MaxUnitId = 1;
+	for (const TPair<int32, FString>& Pair : UnitIPMap)
+	{
+		if (Pair.Key > MaxUnitId)
+		{
+			MaxUnitId = Pair.Key;
+		}
+	}
+	return MaxUnitId;
+}
+
 void UInputManagerSubSystem::SendSyncToIP(const FString& InIPAddress)
 {
 	if (InIPAddress.IsEmpty())
@@ -261,6 +274,7 @@ void UInputManagerSubSystem::SendSyncToIP(const FString& InIPAddress)
 		UOSCManager::AddFloat(SyncMsg, SyncConfig.MasterBPM);
 		const int32 HostTimeMs = static_cast<int32>(static_cast<uint32>((FPlatformTime::Seconds() - StartTimeSeconds) * 1000.0));
 		UOSCManager::AddInt32(SyncMsg, HostTimeMs);
+		UOSCManager::AddInt32(SyncMsg, GlobalAttractUnits);
 		OSCClient->SendOSCMessage(SyncMsg);
 	}
 }
@@ -314,8 +328,46 @@ void UInputManagerSubSystem::SendLEDState(FName Channel, float Value)
 
 void UInputManagerSubSystem::SendAttractState(bool bEnableAttract)
 {
-	SendOSCFloat(TEXT("/pit/attract"), bEnableAttract ? 1.0f : 0.0f);
-	SendOSCBool(TEXT("/pit/led/attract"), bEnableAttract);
+	GlobalAttractUnits = bEnableAttract ? GetMaxConnectedUnitId() : 0;
+
+	auto SendAttractToIP = [this](const FString& InIP)
+	{
+		if (InIP.IsEmpty())
+		{
+			return;
+		}
+		if (!OSCClient)
+		{
+			StartOSCClient(InIP, TargetClientPort);
+		}
+		else
+		{
+			OSCClient->SetSendIPAddress(InIP, TargetClientPort);
+		}
+		if (OSCClient)
+		{
+			FOSCMessage Msg;
+			UOSCManager::SetOSCMessageAddress(Msg, FormatOSCAddress(TEXT("/pit/attract")));
+			UOSCManager::AddInt32(Msg, GlobalAttractUnits);
+			OSCClient->SendOSCMessage(Msg);
+		}
+	};
+
+	if (UnitIPMap.Num() == 0)
+	{
+		SendAttractToIP(TargetClientIP);
+		return;
+	}
+
+	TSet<FString> SentIPs;
+	for (const TPair<int32, FString>& Pair : UnitIPMap)
+	{
+		if (!SentIPs.Contains(Pair.Value))
+		{
+			SentIPs.Add(Pair.Value);
+			SendAttractToIP(Pair.Value);
+		}
+	}
 }
 
 void UInputManagerSubSystem::SendAllLEDs(float Value)
@@ -364,7 +416,15 @@ void UInputManagerSubSystem::OnNativeOSCMessageReceived(const FOSCMessage& Messa
 		if (!KnownIP || *KnownIP != IPAddress)
 		{
 			UnitIPMap.Add(UnitId, IPAddress);
-			SendSyncToIP(IPAddress);
+			if (GlobalAttractUnits > 0 && UnitId > GlobalAttractUnits)
+			{
+				GlobalAttractUnits = GetMaxConnectedUnitId();
+				RequestSync();
+			}
+			else
+			{
+				SendSyncToIP(IPAddress);
+			}
 		}
 		return;
 	}

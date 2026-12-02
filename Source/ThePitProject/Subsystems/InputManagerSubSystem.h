@@ -131,9 +131,13 @@ private:
 	// Maps UnitId -> last known IP so /pit/sync reaches every active ESP32 on the network
 	TMap<int32, FString> UnitIPMap;
 
+	// >0 when the entire installation is in room-wide attract mode (highest connected UNIT_ID)
+	int32 GlobalAttractUnits = 0;
+
 	double StartTimeSeconds = 0.0;
 	FTSTicker::FDelegateHandle PeriodicSyncTickerHandle;
 
+	int32 GetMaxConnectedUnitId() const;
 	void SendSyncToIP(const FString& InIPAddress);
 	void OnNativeOSCMessageReceived(const FOSCMessage& Message, const FString& IPAddress, uint16 Port);
 	static FOSCAddress FormatOSCAddress(const FString& InAddress);

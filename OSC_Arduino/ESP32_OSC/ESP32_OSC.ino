@@ -3,7 +3,7 @@
 #include <OSCMessage.h>
 #include <esp_arduino_version.h>
 
-const int UNIT_ID = 6;
+const int UNIT_ID = 1;
 const bool DEBUG_OFFLINE_MODE = false;
 
 char ssid[] = "HarmonicInstallation";
@@ -16,7 +16,7 @@ const unsigned int inPort  = 8888;
 WiFiUDP Udp;
 
 const int BUTTON_COUNT = 4;
-const int BTN_PINS[BUTTON_COUNT] = { 18, 19, 21, 22 };
+const int BTN_PINS[BUTTON_COUNT] = { 21, 19, 18, 22 };
 const int LED_PINS[BUTTON_COUNT] = { 27, 26, 25, 33 };
 
 const int PWM_FREQ = 1000;
@@ -81,6 +81,7 @@ GlobalState globalState = STATE_ATTRACT_MODE;
 
 unsigned long lastGlobalActivityTime = 0;
 uint32_t hostClockOffsetMs           = 0;
+int globalAttractUnits               = 0;
 unsigned long lastBeatTickTime       = 0;
 
 char unitOscPath[32];
@@ -200,6 +201,52 @@ void updateLighting(unsigned long now) {
 
   if (globalState == STATE_ATTRACT_MODE) {
     uint32_t syncedNow = (uint32_t)now + hostClockOffsetMs;
+
+    if (globalAttractUnits > 1) {
+      int totalButtons = globalAttractUnits * BUTTON_COUNT;
+      int unitBaseBtn = (UNIT_ID - 1) * BUTTON_COUNT;
+      int roomEffect = (int)((syncedNow / ATTRACT_CYCLE_MS) % 4UL);
+
+      if (roomEffect == 0) {
+        // 1. Grand Comet: sweeps seamlessly across all units and bounces back
+        int span = totalButtons - 1;
+        uint32_t stepMs = 180UL;
+        uint32_t cycleMs = (uint32_t)(span * 2) * stepMs;
+        float pos = (float)(syncedNow % cycleMs) / (float)stepMs;
+        float cometPos = (pos <= (float)span) ? pos : (2.0f * (float)span - pos);
+
+        for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
+          float dist = fabs((float)(unitBaseBtn + buttonIndex) - cometPos);
+          applyLedLinear(buttonIndex, expf(-dist * dist * 0.9f) * 0.90f);
+        }
+      } else if (roomEffect == 1) {
+        // 2. Stadium Wave: smooth wave rolling continuously around the room
+        float basePhase = (float)(syncedNow % 2400UL) * (2.0f * PI / 2400.0f);
+        for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
+          float phase = basePhase - ((float)(unitBaseBtn + buttonIndex) * (2.0f * PI / (float)totalButtons));
+          float w = (sinf(phase) + 1.0f) * 0.5f;
+          applyLedLinear(buttonIndex, w * w * 0.85f);
+        }
+      } else if (roomEffect == 2) {
+        // 3. Call & Response: odd units swell while even units dim, then swap
+        float wave = (sinf((float)(syncedNow % 2200UL) * (2.0f * PI / 2200.0f)) + 1.0f) * 0.5f;
+        float level = ((UNIT_ID % 2) == 1 ? wave : (1.0f - wave)) * 0.85f;
+        for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
+          applyLedLinear(buttonIndex, level);
+        }
+      } else {
+        // 4. Room Accordion: converges from outer units to room center and expands back out
+        float center = (float)(totalButtons - 1) * 0.5f;
+        float wavePos = (sinf((float)(syncedNow % 2400UL) * (2.0f * PI / 2400.0f)) + 1.0f) * 0.5f;
+        for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
+          float distNorm = fabs((float)(unitBaseBtn + buttonIndex) - center) / center;
+          float d = fabs(distNorm - wavePos);
+          applyLedLinear(buttonIndex, expf(-d * d * 14.0f) * 0.90f);
+        }
+      }
+      return;
+    }
+
     bool isCometPingPongPhase = ((syncedNow / ATTRACT_CYCLE_MS) % 2) == 0;
 
     if (isCometPingPongPhase) {
@@ -415,17 +462,30 @@ void loop() {
           if (incomingOsc.isInt(5)) {
             hostClockOffsetMs = (uint32_t)incomingOsc.getInt(5) - (uint32_t)now;
           }
-          Serial.printf("<<< [Sync] charge=%lums tapCut=%lums idle=%lums maxActive=%d beatMs=%.1f hostTime=%lums\n",
+          if (incomingOsc.isInt(6)) {
+            globalAttractUnits = constrain((int)incomingOsc.getInt(6), 0, 16);
+          }
+          Serial.printf("<<< [Sync] charge=%lums tapCut=%lums idle=%lums maxActive=%d beatMs=%.1f hostTime=%lums globalAttract=%d\n",
                         chargeTimeMs, tapCutMaxMs, idleToAttractMs, maxActivePerStation, fallbackBeatMs,
-                        (unsigned long)((uint32_t)now + hostClockOffsetMs));
+                        (unsigned long)((uint32_t)now + hostClockOffsetMs), globalAttractUnits);
           triggerStateChange();
         } else if (incomingOsc.match("/pit/beat") || incomingOsc.match("/pit/clock/bar")) {
           lastBeatTickTime = now;
         } else if (incomingOsc.match("/pit/attract")) {
-          globalState = STATE_ATTRACT_MODE;
-          for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
-            BUTTONS[buttonIndex].lightMode = LIGHT_ATTRACT;
+          int newGlobalUnits = 0;
+          if (incomingOsc.isInt(0)) {
+            newGlobalUnits = constrain((int)incomingOsc.getInt(0), 0, 16);
+          } else if (incomingOsc.isFloat(0)) {
+            newGlobalUnits = (incomingOsc.getFloat(0) > 0.5f) ? max(globalAttractUnits, UNIT_ID) : 0;
           }
+          globalAttractUnits = newGlobalUnits;
+          if (globalAttractUnits > 0) {
+            globalState = STATE_ATTRACT_MODE;
+            for (int buttonIndex = 0; buttonIndex < BUTTON_COUNT; buttonIndex++) {
+              BUTTONS[buttonIndex].lightMode = LIGHT_ATTRACT;
+            }
+          }
+          Serial.printf("<<< [Attract] globalAttractUnits=%d\n", globalAttractUnits);
         } else if (incomingOsc.match("/pit/led/all")) {
           float targetLedLevel = incomingOsc.isFloat(0) ? incomingOsc.getFloat(0) : 0.0f;
           if (targetLedLevel <= 0.01f) {
