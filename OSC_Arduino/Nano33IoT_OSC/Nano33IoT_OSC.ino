@@ -73,7 +73,7 @@ const int NUM_STATIONS = sizeof(STATIONS) / sizeof(STATIONS[0]);
 const unsigned long DEBOUNCE_MS = 30;
 
 // Hardware Unit & Reliable OSC Protocol Configuration
-const int UNIT_ID = 1;
+const int UNIT_ID = 6;
 const char* UNIT_OSC_PATH = "/pit/unit1/inputs";
 
 uint32_t currentSequence = 1; // Increments on every state change
