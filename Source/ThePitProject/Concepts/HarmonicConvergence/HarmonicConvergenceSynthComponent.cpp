@@ -1,7 +1,10 @@
 #include "HarmonicConvergenceSynthComponent.h"
 
-float FConvergenceVoiceDSP::GenerateSample(float SampleRate, float EffectiveFreqHz, float& OutLeftSample, float& OutRightSample)
+float FConvergenceVoiceDSP::GenerateSample(float SampleRate, float EffectiveFreqHz, float& OutLeftSample, float& OutRightSample, float& OutTransientLeft, float& OutTransientRight)
 {
+	OutTransientLeft = 0.0f;
+	OutTransientRight = 0.0f;
+
 	if (!bIsVoiceActive && AmplitudeEnvelope <= 0.0005f && TransientEnvelope <= 0.0005f && IgnitionEnvelope <= 0.0005f)
 	{
 		OutLeftSample = 0.0f;
@@ -19,32 +22,63 @@ float FConvergenceVoiceDSP::GenerateSample(float SampleRate, float EffectiveFreq
 	// Electric flutter modulation (14 Hz plasma shimmer)
 	FlutterPhaseAngle += (14.0f * 2.0f * PI) * InvSampleRate;
 	if (FlutterPhaseAngle > 2.0f * PI) FlutterPhaseAngle -= 2.0f * PI;
-	const float ElectricFlutter = 1.0f + 0.15f * FMath::Sin(FlutterPhaseAngle);
+	const float FlutterDepth = (TimbreProfile == EVoiceTimbreProfile::VortexSweep) ? 0.24f : 0.15f;
+	const float ElectricFlutter = 1.0f + FlutterDepth * FMath::Sin(FlutterPhaseAngle);
 
 	CarrierPhaseAngle += (EffectiveFreqHz * 2.0f * PI) * InvSampleRate;
 	if (CarrierPhaseAngle > 2.0f * PI) CarrierPhaseAngle -= 2.0f * PI;
+
+	DetunePhaseAngle += (EffectiveFreqHz * 1.006f * 2.0f * PI) * InvSampleRate;
+	if (DetunePhaseAngle > 2.0f * PI) DetunePhaseAngle -= 2.0f * PI;
 
 	HarmonicPhaseAngle += (EffectiveFreqHz * 2.0f * 2.0f * PI) * InvSampleRate;
 	if (HarmonicPhaseAngle > 2.0f * PI) HarmonicPhaseAngle -= 2.0f * PI;
 
 	const float Fundamental = FMath::Sin(CarrierPhaseAngle);
-	const float OctaveHarmonic = FMath::Sin(HarmonicPhaseAngle) * (0.25f + 0.35f * HarmonicDrive);
-	const float FifthAndDoubleOctave = (FMath::Sin(CarrierPhaseAngle * 3.0f) * 0.22f + FMath::Sin(HarmonicPhaseAngle * 2.0f) * 0.18f) * HarmonicDrive;
+	const float OctaveHarmonic = FMath::Sin(HarmonicPhaseAngle) * (0.30f + 0.38f * HarmonicDrive);
+	const float FifthAndDoubleOctave = (FMath::Sin(CarrierPhaseAngle * 3.0f) * 0.26f + FMath::Sin(HarmonicPhaseAngle * 2.0f) * 0.22f) * (0.35f + 0.65f * HarmonicDrive);
+
+	float TimbreBody = 0.0f;
+	switch (TimbreProfile)
+	{
+	case EVoiceTimbreProfile::SubBassPad:
+		TimbreBody = FMath::Tanh((Fundamental * 0.80f + OctaveHarmonic * 0.70f + FifthAndDoubleOctave * 0.55f) * 1.40f) * ElectricFlutter;
+		break;
+	case EVoiceTimbreProfile::CrystallineChime:
+		{
+			const float FmDepth = 0.45f + 1.10f * TransientEnvelope + 0.60f * HarmonicDrive;
+			TimbreBody = (FMath::Sin(CarrierPhaseAngle + FmDepth * FMath::Sin(HarmonicPhaseAngle)) * 0.72f + FifthAndDoubleOctave * 0.90f) * ElectricFlutter;
+		}
+		break;
+	case EVoiceTimbreProfile::VortexSweep:
+		{
+			const float SweepFm = (0.30f + 0.85f * HarmonicDrive) * FMath::Sin(CarrierPhaseAngle * 1.5f);
+			TimbreBody = (FMath::Sin(CarrierPhaseAngle + SweepFm) * 0.60f + OctaveHarmonic + FifthAndDoubleOctave * 1.25f) * ElectricFlutter;
+		}
+		break;
+	case EVoiceTimbreProfile::WarmPad:
+	default:
+		TimbreBody = ((Fundamental + FMath::Sin(DetunePhaseAngle)) * 0.45f + OctaveHarmonic * 0.85f + FifthAndDoubleOctave * 0.85f) * ElectricFlutter;
+		break;
+	}
 
 	const float DuckingFactor = (ChargeRatio >= 0.99f) ? 0.15f : 1.0f;
-	const float ChargingGain = (0.15f + 0.30f * ChargeRatio) * DuckingFactor;
+	const float ChargingGain = (0.42f + 0.36f * ChargeRatio) * DuckingFactor;
 
-	float MonoVoiceSample = (Fundamental * 0.65f + OctaveHarmonic + FifthAndDoubleOctave) * ElectricFlutter * ChargingGain * AmplitudeEnvelope;
+	float MonoVoiceSample = TimbreBody * ChargingGain * AmplitudeEnvelope;
 
-	// Tactile Note-On Drum Pad Bite (~70ms crisp percussive transient)
+	// Tactile Note-On Electric-Piano Strike (~110ms FM hammer attack, routed post-filter for crisp melodic presence)
+	float TactileBite = 0.0f;
 	if (TransientEnvelope > 0.001f)
 	{
-		TransientEnvelope = FMath::FInterpTo(TransientEnvelope, 0.0f, InvSampleRate, 22.0f);
-		TransientPhaseAngle += (EffectiveFreqHz * 2.0f * 2.0f * PI) * InvSampleRate;
+		TransientEnvelope = FMath::FInterpTo(TransientEnvelope, 0.0f, InvSampleRate, 14.0f);
+		const float TransientMult = (TimbreProfile == EVoiceTimbreProfile::CrystallineChime) ? 3.0f
+			: (TimbreProfile == EVoiceTimbreProfile::SubBassPad) ? 1.5f : 2.0f;
+		TransientPhaseAngle += (EffectiveFreqHz * TransientMult * 2.0f * PI) * InvSampleRate;
 		if (TransientPhaseAngle > 2.0f * PI) TransientPhaseAngle -= 2.0f * PI;
 
-		const float TactileBite = (FMath::Sin(TransientPhaseAngle) * 0.65f + FMath::Sin(TransientPhaseAngle * 2.0f) * 0.35f) * TransientEnvelope * 0.50f;
-		MonoVoiceSample += TactileBite;
+		const float FmStrike = FMath::Sin(TransientPhaseAngle + (1.15f * TransientEnvelope) * FMath::Sin(TransientPhaseAngle * 2.0f));
+		TactileBite = (FmStrike * 0.70f + FMath::Sin(TransientPhaseAngle * 2.0f) * 0.30f) * TransientEnvelope * 0.55f;
 	}
 
 	// Crystal Ignition Flash Strike (~250ms glass chime on 100% full charge)
@@ -59,10 +93,14 @@ float FConvergenceVoiceDSP::GenerateSample(float SampleRate, float EffectiveFreq
 	}
 
 	const float PanAngle = (StereoPanPosition + 1.0f) * 0.25f * PI;
-	OutLeftSample = MonoVoiceSample * FMath::Cos(PanAngle);
-	OutRightSample = MonoVoiceSample * FMath::Sin(PanAngle);
+	const float PanCos = FMath::Cos(PanAngle);
+	const float PanSin = FMath::Sin(PanAngle);
+	OutLeftSample = MonoVoiceSample * PanCos;
+	OutRightSample = MonoVoiceSample * PanSin;
+	OutTransientLeft = TactileBite * PanCos;
+	OutTransientRight = TactileBite * PanSin;
 
-	return MonoVoiceSample;
+	return MonoVoiceSample + TactileBite;
 }
 
 float FRhythmicPulseDSP::GenerateSample(float SampleRate, float EffectiveFreqHz, float& OutLeftSample, float& OutRightSample)
@@ -385,6 +423,37 @@ float UHarmonicConvergenceSynthComponent::ResolveVoiceFrequencyHz_Unlocked(EChor
 	return RootFrequencyHz * OctaveMult * Ratio;
 }
 
+float UHarmonicConvergenceSynthComponent::ResolveBeamScaleFrequencyHz_Unlocked(int32 VoiceIndex, float FallbackFrequencyHz) const
+{
+	int32 ScaleIntervals[7];
+	if (!FHarmonicChord::GetScaleIntervals(ActiveScaleMode, ScaleIntervals))
+	{
+		return FallbackFrequencyHz;
+	}
+
+	// 6 consonant chord-color degrees relative to the active Markov chord root: Root, 5th, 3rd, 7th, 9th, 13th
+	static constexpr int32 ChordColorDegreeOffsets[6] = { 0, 4, 2, 6, 1, 5 };
+
+	const int32 SafeIndex = FMath::Clamp(VoiceIndex, 0, MaxVoices - 1);
+	const int32 UnitIdx = SafeIndex / 4;
+	const int32 ButtonInUnit = SafeIndex % 4;
+
+	// Bijection across all 24 buttons: each 4-button unit plays an open chord voicing spanning 4 bright octaves (Oct 1..4)
+	const int32 ColorIdx = (UnitIdx + ButtonInUnit) % 6;
+	const int32 OctaveSteps = 1 + ButtonInUnit;
+
+	const int32 ChordRootDeg = ((CurrentScaleDegree % 7) + 7) % 7;
+	const int32 TargetDeg = ChordRootDeg + ChordColorDegreeOffsets[ColorIdx];
+	const int32 ChordRootSemitones = ScaleIntervals[ChordRootDeg];
+	const int32 TargetSemitones = ScaleIntervals[TargetDeg % 7] + (TargetDeg >= 7 ? 12 : 0);
+
+	// Keep chord root centered in [-5, +6] so all 7 chord degrees stay in the musical ~98 Hz .. ~1.4 kHz sweet spot
+	const int32 CenteredRootShift = (ChordRootSemitones > 6) ? -12 : 0;
+	const int32 RelativeChordSemitones = TargetSemitones - ChordRootSemitones;
+	const float TotalSemitones = static_cast<float>(OctaveSteps * 12 + ChordRootSemitones + CenteredRootShift + RelativeChordSemitones);
+	return RootFrequencyHz * FHarmonicChord::SemitonesToRatio(TotalSemitones);
+}
+
 int32 UHarmonicConvergenceSynthComponent::GetCurrentChordInversion() const
 {
 	FScopeLock Lock(&AudioLock);
@@ -397,13 +466,14 @@ float UHarmonicConvergenceSynthComponent::GetChordVoiceFrequencyHz(EChordVoiceRo
 	return ResolveVoiceFrequencyHz_Unlocked(VoiceRole, OctaveOffset, FallbackFrequencyHz, true);
 }
 
-void UHarmonicConvergenceSynthComponent::NoteOn(int32 VoiceIndex, float NoteFrequencyHz, float StereoPan, EChordVoiceRole VoiceRole, int32 OctaveOffset)
+void UHarmonicConvergenceSynthComponent::NoteOn(int32 VoiceIndex, float NoteFrequencyHz, float StereoPan, EChordVoiceRole VoiceRole, int32 OctaveOffset, EVoiceTimbreProfile TimbreProfile)
 {
 	FScopeLock Lock(&AudioLock);
 	if (VoiceIndex >= 0 && VoiceIndex < MaxVoices)
 	{
 		Voices[VoiceIndex].NoteFrequencyHz = NoteFrequencyHz;
 		Voices[VoiceIndex].VoiceRole = VoiceRole;
+		Voices[VoiceIndex].TimbreProfile = TimbreProfile;
 		Voices[VoiceIndex].OctaveOffset = FMath::Clamp(OctaveOffset, 0, 4);
 		Voices[VoiceIndex].StereoPanPosition = FMath::Clamp(StereoPan, -1.0f, 1.0f);
 		Voices[VoiceIndex].NoteOn();
@@ -544,10 +614,16 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 		}
 	}
 	const float DynamicRhythmicHeadroom = (ActiveRhythmicSlotCount > 0) ? (1.0f / FMath::Pow(static_cast<float>(ActiveRhythmicSlotCount), 0.65f)) : 1.0f;
+	const float VoiceGainScale = DynamicVoiceHeadroomScaling * FMath::Max(0.0f, BeamVoiceGain);
+	const float TargetCrystalDuck = (ActivePlayingVoiceCount > 0) ? FMath::Clamp(CrystalDuckOnPress, 0.1f, 1.0f) : 1.0f;
+	const float SafeCrystalSynthGain = FMath::Max(0.0f, CrystalSynthGain);
+	const float OutputDrive = FMath::Clamp(MasterOutputDrive, 0.5f, 4.0f);
 
 	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 	{
 		CurrentConvergenceEnergy = FMath::FInterpTo(CurrentConvergenceEnergy, TargetConvergenceEnergy, InvSampleRate, 3.5f);
+		const float DuckInterpSpeed = (TargetCrystalDuck < CurrentCrystalDuckGain) ? 18.0f : 4.0f;
+		CurrentCrystalDuckGain = FMath::FInterpTo(CurrentCrystalDuckGain, TargetCrystalDuck, InvSampleRate, DuckInterpSpeed);
 
 		// Advance Master Beat Clock (16th-Note Subdivision Quantization: 4 steps per beat)
 		const float StepIncrement = (MasterTempoBPM * 4.0f / 60.0f) * InvSampleRate;
@@ -595,19 +671,35 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 		float AccumulatedRightChannel = 0.0f;
 		float DirectSubLeftChannel = 0.0f;
 		float DirectSubRightChannel = 0.0f;
+		float SparkleLeftChannel = 0.0f;
+		float SparkleRightChannel = 0.0f;
 
 		// 1. Synthesize Polyphonic Voices
 		for (int32 VoiceIndex = 0; VoiceIndex < MaxVoices; ++VoiceIndex)
 		{
 			float VoiceLeftSample = 0.0f;
 			float VoiceRightSample = 0.0f;
-			const float VoiceFreqHz = ResolveVoiceFrequencyHz_Unlocked(
-				Voices[VoiceIndex].VoiceRole,
-				Voices[VoiceIndex].OctaveOffset,
-				Voices[VoiceIndex].NoteFrequencyHz);
-			Voices[VoiceIndex].GenerateSample(CurrentSampleRate, VoiceFreqHz, VoiceLeftSample, VoiceRightSample);
-			AccumulatedLeftChannel += VoiceLeftSample * DynamicVoiceHeadroomScaling * 0.65f;
-			AccumulatedRightChannel += VoiceRightSample * DynamicVoiceHeadroomScaling * 0.65f;
+			float VoiceTransientLeft = 0.0f;
+			float VoiceTransientRight = 0.0f;
+			const float TargetVoiceFreqHz = bUseScalePianoPitchForBeams
+				? ResolveBeamScaleFrequencyHz_Unlocked(VoiceIndex, Voices[VoiceIndex].NoteFrequencyHz)
+				: ResolveVoiceFrequencyHz_Unlocked(
+					Voices[VoiceIndex].VoiceRole,
+					Voices[VoiceIndex].OctaveOffset,
+					Voices[VoiceIndex].NoteFrequencyHz);
+			if (Voices[VoiceIndex].SmoothedFreqHz <= 0.0f)
+			{
+				Voices[VoiceIndex].SmoothedFreqHz = TargetVoiceFreqHz;
+			}
+			else
+			{
+				Voices[VoiceIndex].SmoothedFreqHz = FMath::FInterpTo(Voices[VoiceIndex].SmoothedFreqHz, TargetVoiceFreqHz, InvSampleRate, 8.0f);
+			}
+			Voices[VoiceIndex].GenerateSample(CurrentSampleRate, Voices[VoiceIndex].SmoothedFreqHz, VoiceLeftSample, VoiceRightSample, VoiceTransientLeft, VoiceTransientRight);
+			AccumulatedLeftChannel += VoiceLeftSample * VoiceGainScale;
+			AccumulatedRightChannel += VoiceRightSample * VoiceGainScale;
+			SparkleLeftChannel += VoiceTransientLeft * VoiceGainScale;
+			SparkleRightChannel += VoiceTransientRight * VoiceGainScale;
 		}
 
 		// 2. Central Grounding Sub-Bass Drone (tracks active chord's true harmonic root, octave-folded into 32..90 Hz) + Overdrive Sub-Octave
@@ -626,6 +718,7 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 		DirectSubRightChannel += (SubBassDroneSample + OverdriveSubSample);
 
 		// 3. Persistent Rhythmic Beat Slots
+		const float CrystalScale = DynamicRhythmicHeadroom * SafeCrystalSynthGain * CurrentCrystalDuckGain;
 		for (int32 SlotIndex = 0; SlotIndex < MaxRhythmicSlots; ++SlotIndex)
 		{
 			if (RhythmicSlots[SlotIndex].Envelope > 0.0005f)
@@ -642,13 +735,13 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 				RhythmicSlots[SlotIndex].GenerateSample(CurrentSampleRate, SlotFreqHz, PulseLeft, PulseRight);
 				if (RhythmicSlots[SlotIndex].TimbreProfile == EVoiceTimbreProfile::SubBassPad)
 				{
-					DirectSubLeftChannel += PulseLeft * DynamicRhythmicHeadroom;
-					DirectSubRightChannel += PulseRight * DynamicRhythmicHeadroom;
+					DirectSubLeftChannel += PulseLeft * CrystalScale;
+					DirectSubRightChannel += PulseRight * CrystalScale;
 				}
 				else
 				{
-					AccumulatedLeftChannel += PulseLeft * DynamicRhythmicHeadroom;
-					AccumulatedRightChannel += PulseRight * DynamicRhythmicHeadroom;
+					AccumulatedLeftChannel += PulseLeft * CrystalScale;
+					AccumulatedRightChannel += PulseRight * CrystalScale;
 				}
 			}
 		}
@@ -667,8 +760,6 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 		}
 
 		// Echo Ripple Crystalline Bell on crystal expiration (polyphonic per-voice + fallback global, post-filter sparkle fed into reverb)
-		float SparkleLeftChannel = 0.0f;
-		float SparkleRightChannel = 0.0f;
 		for (int32 VoiceIndex = 0; VoiceIndex < MaxVoices; ++VoiceIndex)
 		{
 			FConvergenceVoiceDSP& V = Voices[VoiceIndex];
@@ -723,14 +814,14 @@ int32 UHarmonicConvergenceSynthComponent::OnGenerateAudio(float* OutAudio, int32
 
 		if (bMonoMode)
 		{
-			const float SaturatedMonoSample = FMath::Tanh((FilteredOutputLeft + FilteredOutputRight) * 0.7071f);
+			const float SaturatedMonoSample = FMath::Tanh((FilteredOutputLeft + FilteredOutputRight) * 0.7071f * OutputDrive);
 			OutAudio[Frame * 2] = SaturatedMonoSample;
 			OutAudio[Frame * 2 + 1] = SaturatedMonoSample;
 		}
 		else
 		{
-			OutAudio[Frame * 2] = FMath::Tanh(FilteredOutputLeft);
-			OutAudio[Frame * 2 + 1] = FMath::Tanh(FilteredOutputRight);
+			OutAudio[Frame * 2] = FMath::Tanh(FilteredOutputLeft * OutputDrive);
+			OutAudio[Frame * 2 + 1] = FMath::Tanh(FilteredOutputRight * OutputDrive);
 		}
 	}
 
@@ -788,6 +879,21 @@ bool FHarmonicVoiceLeadingTest::RunTest(const FString& Parameters)
 	Synth->GetLastBeatState(StepAfter, GhostMask, MeasureAfter);
 	TestTrue(TEXT("VariationChance 0.0 is full accent, 1.0 on bass triggers ghost note without muting"),
 		(GhostMask & (1u << 0)) == 0 && (GhostMask & (1u << 1)) != 0 && Synth->RhythmicSlots[1].Envelope > 0.0f);
+
+	Synth->NoteOn(0, 261.63f);
+	Synth->OnGenerateAudio(AudioBuffer, 512);
+	TestTrue(TEXT("Button press ducks crystal gain smoothly"), Synth->CurrentCrystalDuckGain < 1.0f);
+
+	TArray<float> BeamFreqs;
+	for (int32 Idx = 0; Idx < 24; ++Idx)
+	{
+		const float Freq = Synth->ResolveBeamScaleFrequencyHz_Unlocked(Idx, 261.63f);
+		for (float Existing : BeamFreqs)
+		{
+			TestTrue(TEXT("All 24 chord-locked beam pitches are unique"), FMath::Abs(Freq - Existing) > 0.5f);
+		}
+		BeamFreqs.Add(Freq);
+	}
 
 	return true;
 }

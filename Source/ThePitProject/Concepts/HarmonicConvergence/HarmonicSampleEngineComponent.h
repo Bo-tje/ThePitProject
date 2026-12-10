@@ -38,7 +38,7 @@ public:
 
 	// Playback gain multiplier for ARP samples (compensates for quiet -28 dBFS WAV headroom while preserving 0/50/100 dynamics)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Samples|ARP", meta = (ClampMin = "0.0", ClampMax = "12.0"))
-	float ArpSampleGain = 4.5f;
+	float ArpSampleGain = 3.2f;
 
 	// --- Sequencer Controls ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Samples|Sequencer")
@@ -54,7 +54,7 @@ public:
 
 	// Playback gain multiplier for Sequencer loops (compensates for quiet -25 dBFS WAV headroom)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Samples|Sequencer", meta = (ClampMin = "0.0", ClampMax = "12.0"))
-	float SequencerSampleGain = 4.0f;
+	float SequencerSampleGain = 2.8f;
 
 	// Smoothing speed for real-time 0 / 50 / 100 Intensity crossfading on active Sequencer loops
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Samples|Sequencer", meta = (ClampMin = "0.5", ClampMax = "20.0"))
@@ -101,7 +101,8 @@ public:
 		const TArray<TObjectPtr<AHarmonicStationActor>>& Stations,
 		float ConvergenceEnergy,
 		int32 ActiveCrystalCount,
-		bool bIsOverdrive);
+		bool bIsOverdrive,
+		float TargetCrystalDuck = 1.0f);
 
 	void HandleBeatStepForSequencers(
 		int32 CurrentBeatStep,
@@ -160,6 +161,7 @@ private:
 	int32 ActiveSequencerStationIndex = INDEX_NONE;
 	int32 ArpWalkCounters[MaxStations] = {};
 	float SmoothedIntensity01 = 0.0f;
+	float SmoothedDuckGain = 1.0f;
 	int32 LoadedArpCount = 0;
 	int32 LoadedSequencerCount = 0;
 	bool bBanksLoaded = false;

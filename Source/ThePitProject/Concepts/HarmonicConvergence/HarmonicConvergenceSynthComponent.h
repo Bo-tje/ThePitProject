@@ -85,9 +85,12 @@ struct FAmbientDiffusionTank
 struct FConvergenceVoiceDSP
 {
 	float NoteFrequencyHz = 261.63f;
+	float SmoothedFreqHz = 0.0f;
 	EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch;
+	EVoiceTimbreProfile TimbreProfile = EVoiceTimbreProfile::WarmPad;
 	int32 OctaveOffset = 2;
 	float CarrierPhaseAngle = 0.0f;
+	float DetunePhaseAngle = 0.0f;
 	float HarmonicPhaseAngle = 0.0f;
 	float FlutterPhaseAngle = 0.0f;
 	float HoldModulationIntensity = 0.0f;
@@ -109,11 +112,12 @@ struct FConvergenceVoiceDSP
 	float ExpiryPhaseAngle = 0.0f;
 	float ExpiryFrequencyHz = 880.0f;
 
-	float GenerateSample(float SampleRate, float EffectiveFreqHz, float& OutLeftSample, float& OutRightSample);
+	float GenerateSample(float SampleRate, float EffectiveFreqHz, float& OutLeftSample, float& OutRightSample, float& OutTransientLeft, float& OutTransientRight);
 
 	void NoteOn()
 	{
 		bIsVoiceActive = true;
+		SmoothedFreqHz = 0.0f;
 		TransientEnvelope = 1.0f;
 		TransientPhaseAngle = 0.0f;
 	}
@@ -186,6 +190,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio")
 	bool bMonoMode = true;
 
+	// Maps the 24 buttons to 24 unique chord-locked harmonic voicings (Root/3rd/5th/7th/9th/13th across 4 octaves) that track the live Markov progression
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio")
+	bool bUseScalePianoPitchForBeams = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float BeamVoiceGain = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float CrystalSynthGain = 0.6f;
+
+	// Smoothly ducks crystal loops (synth + samples) while any button is held so the visual piano beam leads the mix
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	float CrystalDuckOnPress = 0.7f;
+
+	// Pre-limiter makeup gain applied before Tanh soft-clipping to raise overall synth loudness without digital clipping
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio", meta = (ClampMin = "0.5", ClampMax = "4.0"))
+	float MasterOutputDrive = 2.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Harmonics|Audio", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SubBassDroneVolume = 0.08f;
 
@@ -196,7 +218,7 @@ public:
 	float FilterResonanceQ = 0.85f;
 
 	UFUNCTION(BlueprintCallable, Category = "Harmonics|Synth")
-	void NoteOn(int32 VoiceIndex, float NoteFrequencyHz, float StereoPan = 0.0f, EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch, int32 OctaveOffset = 2);
+	void NoteOn(int32 VoiceIndex, float NoteFrequencyHz, float StereoPan = 0.0f, EChordVoiceRole VoiceRole = EChordVoiceRole::FixedPitch, int32 OctaveOffset = 2, EVoiceTimbreProfile TimbreProfile = EVoiceTimbreProfile::WarmPad);
 
 	UFUNCTION(BlueprintCallable, Category = "Harmonics|Synth")
 	void NoteOff(int32 VoiceIndex);
@@ -285,6 +307,7 @@ private:
 	void ApplyChordVoicing_Unlocked(const FHarmonicChord& NextChord, bool bSnapImmediate = false);
 	void AdvanceChordStep_Unlocked();
 	float ResolveVoiceFrequencyHz_Unlocked(EChordVoiceRole VoiceRole, int32 OctaveOffset, float FallbackFrequencyHz, bool bUseTargetRatio = false) const;
+	float ResolveBeamScaleFrequencyHz_Unlocked(int32 VoiceIndex, float FallbackFrequencyHz) const;
 
 	static constexpr int32 MaxVoices = 24;
 	FConvergenceVoiceDSP Voices[MaxVoices];
@@ -302,6 +325,7 @@ private:
 	float RootSubBassDronePhaseAngle = 0.0f;
 	float TargetConvergenceEnergy = 0.0f;
 	float CurrentConvergenceEnergy = 0.0f;
+	float CurrentCrystalDuckGain = 1.0f;
 
 	float AttractChimeEnvelope = 0.0f;
 	float AttractChimePhaseAngle = 0.0f;

@@ -3,7 +3,7 @@
 #include <OSCMessage.h>
 #include <esp_arduino_version.h>
 
-const int UNIT_ID = 1;
+const int UNIT_ID = 5;
 const bool DEBUG_OFFLINE_MODE = false;
 
 char ssid[] = "HarmonicInstallation";
@@ -16,7 +16,7 @@ const unsigned int inPort  = 8888;
 WiFiUDP Udp;
 
 const int BUTTON_COUNT = 4;
-const int BTN_PINS[BUTTON_COUNT] = { 21, 19, 18, 22 };
+const int BTN_PINS[BUTTON_COUNT] = { 18, 19, 21, 22 };
 const int LED_PINS[BUTTON_COUNT] = { 27, 26, 25, 33 };
 
 const int PWM_FREQ = 1000;
@@ -276,12 +276,10 @@ void updateLighting(unsigned long now) {
 
     switch (button.lightMode) {
       case LIGHT_CHARGING: {
-        // Tied strictly to the physical stream/press: bright immediately on press, builds to 100% while held
+        // Smooth linear ramp from dimmest glow to 100% over chargeTimeMs
         unsigned long holdDurationMs = now - button.pressStartTime;
         float chargeProgress = min((float)holdDurationMs / (float)chargeTimeMs, 1.0f);
-        float streamShimmer = sinf((float)now * 0.045f) * (0.06f * chargeProgress);
-        float streamBrightness = constrain(0.65f + (0.35f * chargeProgress) + streamShimmer, 0.0f, 1.0f);
-        applyLedLinear(buttonIndex, streamBrightness);
+        applyLedLinear(buttonIndex, 0.02f + (0.98f * chargeProgress));
         break;
       }
 

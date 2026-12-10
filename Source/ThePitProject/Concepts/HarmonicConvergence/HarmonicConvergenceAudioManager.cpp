@@ -199,7 +199,7 @@ void AHarmonicConvergenceAudioManager::HandleStationPressedChanged(AHarmonicStat
 
 	if (bPressed)
 	{
-		ProceduralSynthComponent->NoteOn(Station->StationIndex, Station->BaseFrequencyHz, Station->PanPosition, GetEffectiveVoiceRole(Station), Station->OctaveOffset);
+		ProceduralSynthComponent->NoteOn(Station->StationIndex, Station->BaseFrequencyHz, Station->PanPosition, GetEffectiveVoiceRole(Station), Station->OctaveOffset, Station->TimbreProfile);
 		if (BeatPointLights.Num() > 0)
 		{
 			if (APointLight* Light = BeatPointLights[Station->StationIndex % BeatPointLights.Num()])
@@ -627,12 +627,16 @@ void AHarmonicConvergenceAudioManager::UpdateGameAndSound(float DeltaTime)
 
 	if (SampleEngineComponent)
 	{
+		const float TargetCrystalDuck = (ActiveVoiceCount > 0 && ProceduralSynthComponent)
+			? FMath::Clamp(ProceduralSynthComponent->CrystalDuckOnPress, 0.1f, 1.0f)
+			: 1.0f;
 		SampleEngineComponent->UpdateSequencerCrossfades(
 			DeltaTime,
 			Stations,
 			ConvergenceEnergy,
 			ActiveLoopingCrystalCount,
-			bIsHarmonicOverdrive);
+			bIsHarmonicOverdrive,
+			TargetCrystalDuck);
 	}
 
 	UpdateAttractMode(DeltaTime, ActiveLoopingCrystalCount);

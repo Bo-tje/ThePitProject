@@ -244,7 +244,7 @@ void UHarmonicSampleEngineComponent::TriggerArpStep(
 	{
 		const float GhostGain = bIsGhost ? 0.48f : 1.0f;
 		const float Headroom = 1.0f / FMath::Sqrt(static_cast<float>(FMath::Max(1, ActiveCrystalCount)));
-		const float FinalVolume = ArpSampleGain * GhostGain * FMath::Clamp(StationFadeAlpha, 0.0f, 1.0f) * Headroom;
+		const float FinalVolume = ArpSampleGain * GhostGain * FMath::Clamp(StationFadeAlpha, 0.0f, 1.0f) * Headroom * SmoothedDuckGain;
 		if (FinalVolume > 0.001f)
 		{
 			UGameplayStatics::PlaySound2D(this, ArpSound, FinalVolume, 1.0f, 0.0f);
@@ -418,8 +418,13 @@ void UHarmonicSampleEngineComponent::UpdateSequencerCrossfades(
 	const TArray<TObjectPtr<AHarmonicStationActor>>& Stations,
 	float ConvergenceEnergy,
 	int32 ActiveCrystalCount,
-	bool bIsOverdrive)
+	bool bIsOverdrive,
+	float TargetCrystalDuck)
 {
+	const float ClampedDuck = FMath::Clamp(TargetCrystalDuck, 0.1f, 1.0f);
+	const float DuckSpeed = (ClampedDuck < SmoothedDuckGain) ? 10.0f : 3.5f;
+	SmoothedDuckGain = FMath::FInterpTo(SmoothedDuckGain, ClampedDuck, DeltaTime, DuckSpeed);
+
 	if (!bEnableSequencerSamples || LoadedSequencerCount == 0)
 	{
 		return;
@@ -468,7 +473,7 @@ void UHarmonicSampleEngineComponent::UpdateSequencerCrossfades(
 		const float LifespanFade = (Station->CrystalActor && Station->IsCrystalActive())
 			? FMath::Clamp(Station->CrystalActor->RemainingLifespan / 6.0f, 0.0f, 1.0f)
 			: 0.0f;
-		const float SlotMasterGain = SequencerSampleGain * LifespanFade * Slot.FadeInAlpha * Headroom;
+		const float SlotMasterGain = SequencerSampleGain * LifespanFade * Slot.FadeInAlpha * Headroom * SmoothedDuckGain;
 
 		for (int32 IntTier = 0; IntTier < NumParamTiers; ++IntTier)
 		{
